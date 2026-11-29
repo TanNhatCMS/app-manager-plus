@@ -11,7 +11,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Environment
 import android.os.Process
+import android.os.StatFs
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -229,6 +231,26 @@ class RevancedPackageInstaller @Inject constructor(
                         return false
                     }
                 }
+            }
+
+            // A full volume surfaces as a spurious "There was a problem parsing the package"
+            // in the system installer on some ROMs (seen on Samsung One UI, 30-11-2026) —
+            // check the session's staging volume up front so the failure classifies as
+            // storage instead of sending the user chasing a corrupted APK.
+            val apkBytes = apkFile.length()
+            val stagingFree = runCatching {
+                StatFs(Environment.getDataDirectory().path).availableBytes
+            }.getOrDefault(Long.MAX_VALUE)
+            if (stagingFree < apkBytes * 2 + MIN_SESSION_MARGIN_BYTES) {
+                Log.w(TAG, "Refusing install of $packageName — $stagingFree bytes free, need ~${apkBytes * 2 + MIN_SESSION_MARGIN_BYTES}")
+                _installationResults.tryEmit(
+                    InstallationResult.Failed(
+                        packageName,
+                        "INSTALL_FAILED_INSUFFICIENT_STORAGE: $stagingFree bytes free, need ~${apkBytes * 2 + MIN_SESSION_MARGIN_BYTES}",
+                        PackageInstaller.STATUS_FAILURE_STORAGE
+                    )
+                )
+                return false
             }
 
             // After one refusal, stop offering silent attempts for the rest of the process —
@@ -543,6 +565,9 @@ class RevancedPackageInstaller @Inject constructor(
 
         /** Sessions older than this at startup count as orphans; younger ones may still be confirmed. */
         const val MIN_ORPHAN_AGE_MS = 5L * 60_000L
+
+        /** Headroom the install session needs on top of the staged + installed copies. */
+        const val MIN_SESSION_MARGIN_BYTES = 128L * 1024 * 1024
 
         /** How often a session awaiting its status is checked for. */
         const val SESSION_WATCH_POLL = 2_000L

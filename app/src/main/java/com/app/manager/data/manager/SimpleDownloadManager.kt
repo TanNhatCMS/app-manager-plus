@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import androidx.documentfile.provider.DocumentFile
 import com.app.manager.core.di.NetworkModule.DownloadClient
 import com.app.manager.data.local.preferences.PreferencesManager
@@ -86,6 +87,18 @@ class SimpleDownloadManager @Inject constructor(
 
                 val remaining = body.contentLength().coerceAtLeast(1L)
                 val totalBytes = received + remaining
+
+                // A volume that cannot hold the file ends as a truncated download — which the
+                // system installer later reports as a misleading "parse error" (seen on
+                // Samsung One UI with a full disk). Refuse before writing.
+                val freeBytes = runCatching { StatFs(internalDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+                if (freeBytes + partFile.length() < totalBytes + STORAGE_MARGIN_BYTES) {
+                    throw IOException(
+                        "Insufficient storage: need ~${totalBytes + STORAGE_MARGIN_BYTES} bytes, " +
+                            "only $freeBytes free for $packageName"
+                    )
+                }
+
                 val output = FileOutputStream(partFile, appending)
 
                 // The stall watchdog lives on another thread and only cancels the call — the
@@ -280,5 +293,8 @@ class SimpleDownloadManager @Inject constructor(
         const val WATCHDOG_POLL_MS = 5_000L
         const val MAX_RETRIES = 3
         const val RETRY_BACKOFF_MS = 1_000L
+
+        /** Headroom kept free on the download volume so a full disk never truncates a file. */
+        const val STORAGE_MARGIN_BYTES = 64L * 1024 * 1024
     }
 }
