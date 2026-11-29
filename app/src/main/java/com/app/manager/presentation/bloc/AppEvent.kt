@@ -21,8 +21,11 @@ sealed class AppEvent {
     data class UninstallApp(val packageName: String) : AppEvent()
     /** Proceed with a MicroG uninstall after the dependent-apps warning was confirmed. */
     data class ConfirmUninstallMicroG(val packageName: String) : AppEvent()
-    data class ShowReinstallConfirmation(val packageName: String) : AppEvent()
+    /** Opens the reinstall options dialog — install over, or uninstall then auto-reinstall. */
+    data class ShowReinstallConfirmation(val packageName: String, val entryKey: String? = null) : AppEvent()
     data class ReinstallApp(val packageName: String) : AppEvent()
+    /** Reinstall without uninstalling — the new build installs straight over the app, keeping its data. */
+    data class ReinstallOver(val packageName: String, val entryKey: String? = null) : AppEvent()
     data class OpenApp(val packageName: String) : AppEvent()
     data class UpdateAppProgress(val packageName: String, val progress: Float) : AppEvent()
     data class UpdateAppStatus(val packageName: String, val status: AppStatus) : AppEvent()

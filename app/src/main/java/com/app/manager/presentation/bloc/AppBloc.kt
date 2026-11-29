@@ -737,8 +737,9 @@ class AppBloc @Inject constructor(
                 handleEvent(AppEvent.DismissDialog)
                 event.apps.forEach { app -> downloadApp(app.packageName, app.downloadUrl, app.entryKey) }
             }
-            is AppEvent.ShowReinstallConfirmation -> showReinstallConfirmation(event.packageName)
+            is AppEvent.ShowReinstallConfirmation -> showReinstallConfirmation(event.packageName, event.entryKey)
             is AppEvent.ReinstallApp -> reinstallApp(event.packageName)
+            is AppEvent.ReinstallOver -> reinstallOver(event.packageName, event.entryKey)
             is AppEvent.OpenApp -> openApp(event.packageName)
             is AppEvent.UpdateAppProgress -> updateAppProgress(event.packageName, event.progress)
             is AppEvent.UpdateAppStatus -> updateAppStatus(event.packageName, event.status)
@@ -2038,19 +2039,45 @@ class AppBloc @Inject constructor(
     /**
      * Show confirmation dialog before reinstalling an app
      */
-    private fun showReinstallConfirmation(packageName: String) {
+    private fun showReinstallConfirmation(packageName: String, entryKey: String? = null) {
         val currentState = _state.value
         if (currentState is AppState.Success) {
-            val app = currentState.apps.find { it.packageName == packageName }
-            if (app != null) {
-                val title = stringProvider.getString(R.string.reinstall_confirmation_title)
-                val message = stringProvider.getString(R.string.reinstall_confirmation_message, app.title)
-                val confirmEvent = AppEvent.ReinstallApp(packageName)
-                val cancelEvent = AppEvent.DismissDialog
-                
-                handleEvent(AppEvent.ShowConfirmationDialog(title, message, confirmEvent, cancelEvent))
-            }
+            val app = currentState.apps.find {
+                if (entryKey != null) it.entryKey == entryKey else it.packageName == packageName
+            } ?: return
+            _state.value = currentState.copy(
+                dialogState = DialogState.ReinstallOptions(
+                    title = stringProvider.getString(R.string.reinstall_options_title, app.title),
+                    message = stringProvider.getString(R.string.reinstall_options_message),
+                    onInstallOver = {
+                        handleEvent(AppEvent.ReinstallOver(app.packageName, app.entryKey))
+                    },
+                    onUninstallThenReinstall = {
+                        handleEvent(AppEvent.ReinstallApp(app.packageName))
+                    },
+                    onDismiss = { handleEvent(AppEvent.DismissDialog) }
+                )
+            )
         }
+    }
+
+    /**
+     * Reinstall without uninstalling: download (or reuse the stored APK) and install the new
+     * build straight over the installed app — data, logins and settings survive because the
+     * build is signed with the same certificate.
+     */
+    private fun reinstallOver(packageName: String, entryKey: String?) {
+        dismissDialog()
+
+        val currentState = _state.value
+        if (currentState !is AppState.Success) return
+        val app = currentState.apps.find {
+            if (entryKey != null) it.entryKey == entryKey else it.packageName == packageName
+        } ?: return
+
+        Log.i(TAG, "🔁 Reinstalling over the existing app: ${app.entryKey}")
+        showToast(stringProvider.getString(R.string.reinstall_started))
+        downloadApp(app.packageName, app.downloadUrl, app.entryKey)
     }
 
     /**
@@ -2296,6 +2323,7 @@ class AppBloc @Inject constructor(
             is AppEvent.ConfirmMicroGSuggestion -> "ConfirmMicroGSuggestion ${event.apps.size} apps"
             is AppEvent.ShowReinstallConfirmation -> "ShowReinstallConfirmation ${event.packageName}"
             is AppEvent.ReinstallApp -> "ReinstallApp ${event.packageName}"
+            is AppEvent.ReinstallOver -> "ReinstallOver ${event.packageName}"
             is AppEvent.OpenApp -> "OpenApp ${event.packageName}"
             is AppEvent.SearchApps -> "SearchApps '${event.query}'"
             AppEvent.ClearSearch -> "ClearSearch"

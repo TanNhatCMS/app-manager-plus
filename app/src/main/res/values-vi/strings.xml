@@ -234,4 +234,10 @@
     <string name="settings_section_install">Cài đặt</string>
     <string name="install_as_play_store">Ghi nguồn cài là Play Store</string>
     <string name="install_as_play_store_description">Cài qua trình cài hệ thống ghi nguồn là Google Play. Có thể giúp các dịch vụ kiểm tra nguồn cài (ví dụ Android Auto)</string>
+
+    <!-- Reinstall options -->
+    <string name="reinstall_options_title">Cài lại %1$s</string>
+    <string name="reinstall_options_message">Chọn cách cài lại. Cài đè giữ nguyên dữ liệu ứng dụng; gỡ cài trước sẽ xóa sạch dữ liệu.</string>
+    <string name="reinstall_over">Cài đè</string>
+    <string name="reinstall_uninstall_first">Gỡ rồi tự động cài lại</string>
 </resources>

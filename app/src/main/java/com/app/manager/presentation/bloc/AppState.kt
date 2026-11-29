@@ -75,6 +75,15 @@ sealed class DialogState {
         val onConfirmAction: () -> Unit,
         val onCancelAction: (() -> Unit)? = null
     ) : DialogState()
+
+    /** "Cài lại" choices: install the new build over the existing app, or uninstall first. */
+    data class ReinstallOptions(
+        val title: String,
+        val message: String,
+        val onInstallOver: () -> Unit,
+        val onUninstallThenReinstall: () -> Unit,
+        val onDismiss: () -> Unit
+    ) : DialogState()
     
     data class Progress(
         val title: String,

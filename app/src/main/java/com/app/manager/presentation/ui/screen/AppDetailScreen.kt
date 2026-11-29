@@ -316,7 +316,7 @@ private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
     }
     val onOpen: () -> Unit = { bloc.handleEvent(AppEvent.OpenApp(app.packageName)) }
     val onUninstall: () -> Unit = { bloc.handleEvent(AppEvent.UninstallApp(app.packageName)) }
-    val onReinstall: () -> Unit = { bloc.handleEvent(AppEvent.ReinstallApp(app.packageName)) }
+    val onReinstall: () -> Unit = { bloc.handleEvent(AppEvent.ShowReinstallConfirmation(app.packageName, app.entryKey)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (app.status) {

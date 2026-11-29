@@ -214,6 +214,15 @@ fun MainScreen(
                                 }
                             )
                         }
+                        is DialogState.ReinstallOptions -> {
+                            ReinstallOptionsDialog(
+                                title = dialogState.title,
+                                message = dialogState.message,
+                                onInstallOver = dialogState.onInstallOver,
+                                onUninstallThenReinstall = dialogState.onUninstallThenReinstall,
+                                onDismiss = dialogState.onDismiss
+                            )
+                        }
                         is DialogState.Progress -> {
                             ProgressDialog(
                                 title = dialogState.title,
@@ -282,6 +291,15 @@ fun MainScreen(
                                 onCancel = {
                                     dialogState.onCancelAction?.invoke() ?: viewModel.handleEvent(AppEvent.DismissDialog)
                                 }
+                            )
+                        }
+                        is DialogState.ReinstallOptions -> {
+                            ReinstallOptionsDialog(
+                                title = dialogState.title,
+                                message = dialogState.message,
+                                onInstallOver = dialogState.onInstallOver,
+                                onUninstallThenReinstall = dialogState.onUninstallThenReinstall,
+                                onDismiss = dialogState.onDismiss
                             )
                         }
                         is DialogState.Progress -> {
@@ -427,6 +445,55 @@ private fun ConfirmationDialog(
                 onClick = onCancel
             ) {
                 Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+/**
+ * Reinstall dialog with the two reinstall strategies: install the new build straight over
+ * the installed app (keeps data), or uninstall it first (wipes data, then auto-reinstalls).
+ */
+@Composable
+private fun ReinstallOptionsDialog(
+    title: String,
+    message: String,
+    onInstallOver: () -> Unit,
+    onUninstallThenReinstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onInstallOver,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.reinstall_over))
+                }
+                Button(
+                    onClick = onUninstallThenReinstall,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.reinstall_uninstall_first))
+                }
             }
         }
     )
@@ -648,7 +715,7 @@ private fun AppListScreen(
                     onEvent(AppEvent.UninstallApp(app.packageName))
                 },
                 onReinstallClick = {
-                    onEvent(AppEvent.ShowReinstallConfirmation(app.packageName))
+                    onEvent(AppEvent.ShowReinstallConfirmation(app.packageName, app.entryKey))
                 },
                 onOpenClick = {
                     onEvent(AppEvent.OpenApp(app.packageName))
