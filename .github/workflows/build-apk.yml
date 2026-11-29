@@ -1,14 +1,23 @@
 name: Build APK
-permissions: {}
+# One dispatch = one release: builds the version in version.properties, names the APK
+# after it, publishes the GitHub release, refreshes the app catalogs (apps.json /
+# apps-v2.json) and bumps version.properties for the next run.
+
+permissions:
+  contents: write
 
 on:
   workflow_dispatch:
 
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
 
 jobs:
   build-release:
-    name: Build Release APK
+    name: Build, release & update catalog
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout sources
@@ -42,7 +51,21 @@ jobs:
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
-      
+
+      # The APK and the release tag follow version.properties, so one property file is
+      # the single source of truth for what ships.
+      - name: Read release version
+        id: version
+        shell: bash
+        run: |
+          get() { grep "^$1=" version.properties | cut -d= -f2 | tr -d '\r'; }
+          VERSION="$(get VERSION_NAME_MAJOR).$(get VERSION_NAME_MINOR).$(get VERSION_NAME_PATCH)"
+          CODE="$(get VERSION_CODE)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "apk=app-manager-plus-release-v$VERSION.apk" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$VERSION (versionCode $CODE)"
+
       - name: Validate signing secrets
         shell: bash
         env:
@@ -56,11 +79,11 @@ jobs:
           test -n "$KEYSTORE_ENTRY_ALIAS" || (echo "Missing KEYSTORE_ENTRY_ALIAS" && exit 1)
           test -n "$KEYSTORE_ENTRY_PASSWORD" || (echo "Missing KEYSTORE_ENTRY_PASSWORD" && exit 1)
 
-      - name: "Execute Gradle build"
+      - name: Execute Gradle build
         run: ./gradlew --no-daemon clean :app:assembleRelease
 
       - uses: ilharp/sign-android-release@v2
-        name: "Sign app APK"
+        name: Sign app APK
         id: sign_app
         with:
           releaseDir: app/build/outputs/apk/release/
@@ -70,18 +93,109 @@ jobs:
           keyPassword: ${{ secrets.KEYSTORE_ENTRY_PASSWORD }}
           buildToolsVersion: 36.0.0
 
-      - name: Normalize APK filename
+      - name: Name APK after the release version
         id: apk_name
         shell: bash
         run: |
           signed_file="${{ steps.sign_app.outputs.signedFile }}"
-          normalized_path="app/build/outputs/apk/release/app-manager-plus-release.apk"
-          cp "$signed_file" "$normalized_path"
-          echo "normalized=$normalized_path" >> "$GITHUB_OUTPUT"
+          apk="app/build/outputs/apk/release/${{ steps.version.outputs.apk }}"
+          cp "$signed_file" "$apk"
+          test -s "$apk" || (echo "Signed APK missing" && exit 1)
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
 
-      - name: Upload release APK
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: app-manager-plus-release
-          archive: false
-          path: ${{ steps.apk_name.outputs.normalized }}
+          name: ${{ steps.version.outputs.apk }}
+          path: ${{ steps.apk_name.outputs.apk }}
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.apk_name.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        shell: bash
+        run: |
+          TAG="v$VERSION"
+          {
+            echo "App Manager Plus v$VERSION (versionCode $CODE)"
+            echo ""
+            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$TAG" 2>/dev/null || true)"
+            if [ -n "$PREV_TAG" ]; then
+              git log --pretty=format:"- %s" "$PREV_TAG..HEAD"
+            else
+              git log --pretty=format:"- %s" -10
+            fi
+          } > notes.md
+          gh release create "$TAG" "$APK" --title "$TAG" --notes-file notes.md \
+            || gh release upload "$TAG" "$APK" --clobber
+          echo "Published $TAG"
+
+      # The manager fetches these catalogs from raw.githubusercontent.com, so committing
+      # here is what makes the new build show up as an update in the app.
+      - name: Update app catalogs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import json, os
+
+          version = os.environ["VERSION"]
+          code = int(os.environ["CODE"])
+          url = (f"https://github.com/{os.environ['REPO']}"
+                 f"/releases/download/v{version}/app-manager-plus-release-v{version}.apk")
+
+          def update(entry):
+              entry["versionCode"] = code
+              entry["versionName"] = version
+              if "description" in entry:
+                  entry["description"] = entry["description"].rsplit(" v", 1)[0] + f" v{version}"
+              entry["downloadUrl"] = url
+
+          for path, pick in (("apps-v2.json", lambda d: d["manager"]),
+                             ("apps.json", lambda d: d["apps"][0])):
+              with open(path, encoding="utf-8") as f:
+                  data = json.load(f)
+              update(pick(data))
+              with open(path, "w", encoding="utf-8", newline="\n") as f:
+                  json.dump(data, f, indent=2, ensure_ascii=False)
+                  f.write("\n")
+              print(f"{path}: {version}")
+          PYEOF
+
+      # version.properties on main always holds the version the NEXT dispatch ships,
+      # so re-running the workflow is all it takes to cut a new release.
+      - name: Commit catalog update and bump version
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add apps.json apps-v2.json
+          git commit -m "Update App Manager Plus catalog (v${{ steps.version.outputs.version }})"
+
+          python3 - <<'PYEOF'
+          import re
+
+          path = "version.properties"
+          with open(path, encoding="utf-8") as f:
+              text = f.read()
+          text = re.sub(r"(?m)^VERSION_CODE=\d+$",
+                        lambda m: "VERSION_CODE=" + str(int(m.group(0).split("=")[1]) + 1), text)
+          text = re.sub(r"(?m)^VERSION_NAME_PATCH=\d+$",
+                        lambda m: "VERSION_NAME_PATCH=" + str(int(m.group(0).split("=")[1]) + 1), text)
+          with open(path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(text)
+          PYEOF
+
+          get() { grep "^$1=" version.properties | cut -d= -f2 | tr -d '\r'; }
+          NEXT="$(get VERSION_NAME_MAJOR).$(get VERSION_NAME_MINOR).$(get VERSION_NAME_PATCH)"
+          git add version.properties
+          git commit -m "Bump version for next release (v$NEXT, code $(get VERSION_CODE))"
+
+          git push
+          echo "Pushed catalog update + version bump (next release: v$NEXT)"
