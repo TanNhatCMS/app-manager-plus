@@ -90,6 +90,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Keeps the process alive while a PackageInstaller session is in flight; the
+             RevancedPackageInstaller starts it before committing and releases it on the
+             session's terminal result. -->
+        <service
+            android:name="com.app.manager.data.manager.InstallHoldService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Disable default WorkManager initialization -->
         <provider
             android:name="androidx.startup.InitializationProvider"

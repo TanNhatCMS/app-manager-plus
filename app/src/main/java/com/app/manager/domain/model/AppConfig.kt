@@ -14,7 +14,8 @@ data class AppConfig(
     val showUpdatePrompt: Boolean = true,   // "N updates available" popup on launch
     val autoUpdateCheck: Boolean = true,    // daily background update notification
     val patchUpdatesEnabled: Boolean = true, // offer patch-only updates (same app version)
-    val microgIconHidden: Boolean = false    // install the icon-hidden (noicon) MicroG build
+    val microgIconHidden: Boolean = false,   // install the icon-hidden (noicon) MicroG build
+    val recordAsPlayStore: Boolean = false   // install through the system installer as if from Google Play
 )
 
 /**

@@ -222,4 +222,16 @@
     <string name="settings_section_microg">MicroG</string>
     <string name="microg_hide_icon">Ẩn icon MicroG trên launcher</string>
     <string name="microg_hide_icon_description">Cài bản MicroG ẩn icon (noicon) — giống hệt bản thường nhưng không có icon ở màn hình chính</string>
+
+    <!-- Install sessions -->
+    <string name="install_notification_channel">Cài đặt ứng dụng</string>
+    <string name="install_hold_notification_title">Đang cài đặt</string>
+    <string name="install_hold_notification_text">Đang cài %1$s…</string>
+    <string name="install_confirmation_notification_title">Chạm để xác nhận cài đặt</string>
+    <string name="install_confirmation_notification_text">Cài đặt %1$s đang chờ bạn xác nhận</string>
+
+    <!-- Installation settings -->
+    <string name="settings_section_install">Cài đặt</string>
+    <string name="install_as_play_store">Ghi nguồn cài là Play Store</string>
+    <string name="install_as_play_store_description">Cài qua trình cài hệ thống ghi nguồn là Google Play. Có thể giúp các dịch vụ kiểm tra nguồn cài (ví dụ Android Auto)</string>
 </resources>

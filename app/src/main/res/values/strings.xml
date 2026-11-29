@@ -222,4 +222,16 @@
     <string name="settings_section_microg">MicroG</string>
     <string name="microg_hide_icon">Hide MicroG launcher icon</string>
     <string name="microg_hide_icon_description">Install the icon-hidden (noicon) MicroG build — same features, no icon on the home screen</string>
+
+    <!-- Install sessions -->
+    <string name="install_notification_channel">App installation</string>
+    <string name="install_hold_notification_title">Installing</string>
+    <string name="install_hold_notification_text">Installing %1$s…</string>
+    <string name="install_confirmation_notification_title">Tap to confirm install</string>
+    <string name="install_confirmation_notification_text">Installing %1$s is waiting for your confirmation</string>
+
+    <!-- Installation settings -->
+    <string name="settings_section_install">Installation</string>
+    <string name="install_as_play_store">Record install as from Play Store</string>
+    <string name="install_as_play_store_description">Install through the system installer recorded as coming from Google Play. Can help services that check the install source (for example Android Auto)</string>
 </resources>

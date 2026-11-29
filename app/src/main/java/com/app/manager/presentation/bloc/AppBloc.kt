@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.core.content.FileProvider
+import android.content.pm.PackageInstaller
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -76,6 +78,9 @@ class AppBloc @Inject constructor(
 
     companion object {
         private const val TAG = "AppBloc"
+
+        /** Installer attribution for the "Record install as from Play Store" option. */
+        private const val PLAY_STORE_PACKAGE = "com.android.vending"
         private const val MAX_LOG_ENTRIES = 500
 
         /** The package every MicroG build installs as — catalog entries flagged `requiresMicroG`
@@ -271,6 +276,24 @@ class AppBloc @Inject constructor(
                             Log.i(TAG, "ROM refused silent install of ${result.packageName} — retrying with system confirmation")
                             installAppDirect(result.packageName, pendingPath, requireUserAction = true)
                             return@onEach  // stay in the same queue turn
+                        }
+
+                        // A session the system killed mid-flight reports dead/abandoned — the
+                        // session flow cannot make progress on this ROM, so hand the APK to the
+                        // system installer UI and let the package-changed events resolve the
+                        // outcome (same fallback Morphe Manager uses for SessionDead).
+                        val sessionDied = result.statusCode != PackageInstaller.STATUS_FAILURE_ABORTED &&
+                            result.statusCode != PackageInstaller.STATUS_FAILURE_BLOCKED &&
+                            (result.error.contains("dead", ignoreCase = true) ||
+                                result.error.contains("abandoned", ignoreCase = true))
+                        if (sessionDied && pendingPath != null &&
+                            installViaSystemIntent(result.packageName, pendingPath)
+                        ) {
+                            Log.i(TAG, "🧯 Session died for ${result.packageName} — fell back to the system installer")
+                            showToast(stringProvider.getString(R.string.installation_pending_user_action))
+                            installationQueue.removeAll { it.packageName == result.packageName }
+                            processNextInstallation()
+                            return@onEach
                         }
 
                         when (reason) {
@@ -1412,6 +1435,18 @@ class AppBloc @Inject constructor(
                     Log.i(TAG, "Signature verified for $packageName against published fingerprint")
                 }
 
+                // "Record install as from Play Store": the session flow always records this app
+                // as the source, so with the option on, the APK goes through the system installer
+                // attributed to Google Play instead. Completion arrives through the package
+                // changed events like any other system install.
+                if (!requireUserAction && preferencesManager.getRecordAsPlayStore() &&
+                    installViaSystemIntent(packageName, apkFilePath, PLAY_STORE_PACKAGE)
+                ) {
+                    Log.i(TAG, "📦 Launched Play-attributed system install for $packageName")
+                    updateAppStatus(packageName, AppStatus.INSTALLING)
+                    return@launch
+                }
+
                 val result = useCases.installAppUseCase(packageName, apkFilePath, requireUserAction)
                 when (result) {
                     is Result.Success -> {
@@ -1437,6 +1472,38 @@ class AppBloc @Inject constructor(
                 handleInstallationFailedWithRetry(packageName, e.message ?: "Installation failed")
             }
         }
+    }
+
+    /**
+     * Launches [Intent.ACTION_INSTALL_PACKAGE] for the APK at [apkFilePath], attributing the
+     * install to [installerPackageName]. The fallback when a session dies before it can report
+     * (see the Failed handler) and the flow behind the "Record install as from Play Store"
+     * option. Completion is monitored via the package changed events, like any other system
+     * install; no result is reported through the PackageInstaller listener.
+     */
+    private fun installViaSystemIntent(
+        packageName: String,
+        apkFilePath: String,
+        installerPackageName: String = context.packageName
+    ): Boolean {
+        val apkFile = File(apkFilePath)
+        if (!apkFile.exists()) return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, installerPackageName)
+            }
+            context.startActivity(intent)
+            true
+        }.onFailure { Log.e(TAG, "Could not launch the system installer for $packageName", it) }
+            .getOrDefault(false)
     }
 
     /**
@@ -1763,7 +1830,14 @@ class AppBloc @Inject constructor(
             downloadStateRepository.removeDownloadState(packageName)
             Log.i(TAG, "🗑️ Removed download state after user abort: $packageName")
         }
-        
+
+        // The system-side session may still be open (its confirmation dialog was never
+        // resolved, e.g. HyperOS blocked the pop-up) — abandon it, or every later install
+        // of this package is refused with "Another install session is already open".
+        if (packageInstaller.cancelInstallation(packageName)) {
+            Log.i(TAG, "🧹 Abandoned install session after abort: $packageName")
+        }
+
         // Remove from installation queue and completed downloads tracking
         installationQueue.removeAll { it.packageName == packageName }
         completedDownloads.remove(packageName)

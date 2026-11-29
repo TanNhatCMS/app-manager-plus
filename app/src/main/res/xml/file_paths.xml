@@ -9,4 +9,11 @@
     <files-path
         name="internal_downloads"
         path="downloads/" />
-</paths> 
+    <!-- Fallback APK locations the download manager also uses (see SimpleDownloadManager). -->
+    <external-path
+        name="external_appmanager"
+        path="AppManager/" />
+    <external-files-path
+        name="external_files_appmanager"
+        path="AppManager/" />
+</paths>

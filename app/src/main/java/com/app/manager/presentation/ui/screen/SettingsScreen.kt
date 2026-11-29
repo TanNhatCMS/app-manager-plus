@@ -82,6 +82,7 @@ fun SettingsScreen(
     var autoUpdateCheck by remember(currentConfig) { mutableStateOf(currentConfig.autoUpdateCheck) }
     var patchUpdatesEnabled by remember(currentConfig) { mutableStateOf(currentConfig.patchUpdatesEnabled) }
     var microgIconHidden by remember(currentConfig) { mutableStateOf(currentConfig.microgIconHidden) }
+    var recordAsPlayStore by remember(currentConfig) { mutableStateOf(currentConfig.recordAsPlayStore) }
     var downloadPath by remember(currentConfig) { mutableStateOf(currentConfig.downloadPath) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -193,6 +194,16 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
 
+                // Installation section
+                SettingsSectionHeader(stringResource(R.string.settings_section_install))
+                SettingsSwitchRow(
+                    title = stringResource(R.string.install_as_play_store),
+                    subtitle = stringResource(R.string.install_as_play_store_description),
+                    checked = recordAsPlayStore,
+                    onCheckedChange = { recordAsPlayStore = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+
                 // Vendor & beta section
                 SettingsSectionHeader(stringResource(R.string.settings_section_beta))
                 SettingsSwitchRow(
@@ -267,7 +278,8 @@ fun SettingsScreen(
                                 showUpdatePrompt = showUpdatePrompt,
                                 autoUpdateCheck = autoUpdateCheck,
                                 patchUpdatesEnabled = patchUpdatesEnabled,
-                                microgIconHidden = microgIconHidden
+                                microgIconHidden = microgIconHidden,
+                                recordAsPlayStore = recordAsPlayStore
                             )
                         )
                     },

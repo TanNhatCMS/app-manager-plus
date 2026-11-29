@@ -32,23 +32,48 @@ object ApkSignatureVerifier {
                 PackageManager.GET_SIGNATURES
             }
             val info: PackageInfo = packageManager.getPackageArchiveInfo(apkPath, flags) ?: return null
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val signing = info.signingInfo ?: return null
-                val certs = if (signing.hasMultipleSigners()) {
-                    signing.apkContentsSigners
-                } else {
-                    signing.signingCertificateHistory
-                }
-                certs.map { fingerprint(it.toByteArray()) }.toSet()
-            } else {
-                @Suppress("DEPRECATION")
-                val signatures = info.signatures ?: return null
-                signatures.map { fingerprint(it.toByteArray()) }.toSet()
-            }
+            fingerprintSet(info)
         }.getOrElse { error ->
             Log.w(TAG, "Could not read signatures from $apkPath", error)
             null
+        }
+    }
+
+    /**
+     * SHA-256 fingerprints of the certificates the app currently installed as [packageName] was
+     * signed with, or null when nothing is installed under that name or the signatures cannot be
+     * read. An unreadable signature is never treated as a mismatch — the real installer has the
+     * final word.
+     */
+    fun installedSha256Fingerprints(packageName: String, packageManager: PackageManager): Set<String>? {
+        return runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val info: PackageInfo = packageManager.getPackageInfo(packageName, flags) ?: return null
+            fingerprintSet(info)
+        }.getOrElse { error ->
+            Log.w(TAG, "Could not read signatures of installed $packageName", error)
+            null
+        }
+    }
+
+    private fun fingerprintSet(info: PackageInfo): Set<String>? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signing = info.signingInfo ?: return null
+            val certs = if (signing.hasMultipleSigners()) {
+                signing.apkContentsSigners
+            } else {
+                signing.signingCertificateHistory
+            }
+            certs.map { fingerprint(it.toByteArray()) }.toSet()
+        } else {
+            @Suppress("DEPRECATION")
+            val signatures = info.signatures ?: return null
+            signatures.map { fingerprint(it.toByteArray()) }.toSet()
         }
     }
 
