@@ -1,4 +1,4 @@
-# App Manager Plus 2.1 🚀
+# App Manager Plus 🚀
 
 *__Disclaimer:__ This project is an independent application inspired by the classic Vanced Manager concept. It is not affiliated with, endorsed by, or connected to any official ReVanced projects or trademark owners. This is a community-driven tool designed for better app management, installation, and updates.*
 
@@ -8,31 +8,35 @@
 <p align="right">
   <b>Languages:</b>
   <img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/us.svg" width="20" style="vertical-align:middle;"> English |
-  <a href="docs/readme-zh.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/cn.svg" width="20" style="vertical-align:middle;"> 中文</a> |
-  <a href="docs/readme-es.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/es.svg" width="20" style="vertical-align:middle;"> Español</a> |
-  <a href="docs/readme-fr.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/fr.svg" width="20" style="vertical-align:middle;"> Français</a> |
-  <a href="docs/readme-de.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/de.svg" width="20" style="vertical-align:middle;"> Deutsch</a> |
-  <a href="docs/readme-pt.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/br.svg" width="20" style="vertical-align:middle;"> Português</a> |
-  <a href="docs/readme-ko.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/kr.svg" width="20" style="vertical-align:middle;"> 한국어</a> |
-  <a href="docs/readme-vi.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/vn.svg" width="20" style="vertical-align:middle;"> Tiếng Việt</a> |
-  <a href="docs/readme-id.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/id.svg" width="20" style="vertical-align:middle;"> Indonesia</a> |
-  <a href="docs/readme-ar.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/ps.svg" width="20" style="vertical-align:middle;"> العربية</a> |
-  <a href="docs/readme-cs.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/cz.svg" width="20" style="vertical-align:middle;"> Čeština</a>
+  <a href="docs/readme-vi.md"><img src="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.3.2/flags/4x3/vn.svg" width="20" style="vertical-align:middle;"> Tiếng Việt</a>
 </p>
 
 ---
 
-## 🌟 Introducing App Manager Plus 2.1
+## 🌟 Introducing App Manager Plus
 
 A redesigned Android application for managing modded applications — installs **YouTube Morphe / ReVanced** builds, keeps **MicroG (GmsCore)** up to date automatically, and publishes its own app catalog. Built with Kotlin + Jetpack Compose (Clean Architecture, Hilt, Room).
 
 ![Main Screen](screenshots/main_screen.jpg)
 
-### ✨ What's New in Version 2.1.0
+### ✨ What's New in Version 3.6
 
-Ported the feature wave from upstream and added catalog automation:
+Catalog automation plus a hardened, self-healing install pipeline:
 
-- **🔧 PackageInstaller install pipeline** — real install sessions (no more ACTION_VIEW), classified failure reasons (signature conflict, downgrade, storage, HyperOS "Permission denied" → BLOCKED), automatic one-shot retry with the system dialog on ROM refusals (Xiaomi #63)
+- **🩺 Install session hardening for HyperOS/Xiaomi** — a watchdog reclaims sessions the system ends without a status broadcast (no more permanent "Another install session is already open"), the confirmation dialog is offered as a notification when the app is backgrounded, and refused silent installs are retried once with the dialog (#63)
+- **🧹 Orphan session cleanup** — sessions left open by a killed process are abandoned at startup and on the next install attempt
+- **🛡️ Storage guards** — downloads and installs refuse to start when the volume cannot hold the file (a full disk used to surface as a misleading "parse error")
+- **🔀 Per-entry downloads** — stable and dev catalog entries of one package download and show progress independently
+- **♻️ Reinstall choices** — "Cài lại" offers *install over* (keeps app data) or *uninstall, then auto-reinstall*
+- **📱 Built on Android 16 SDK** (compileSdk 36)
+- **🤖 Self-releasing pipeline** — one workflow run builds, signs, names the APK after the version, publishes the release, refreshes the catalog and bumps the next version
+- **🔧 PackageInstaller install pipeline** — real install sessions, classified failure reasons (signature conflict, downgrade, storage, HyperOS "Permission denied" → BLOCKED), signature verification against catalog fingerprints
+- **📥 Resumable downloads** — HTTP Range resume (`.part` + metadata), 45s stall watchdog, adaptive retries; cancelling a download actually kills the transfer
+- **📺 3-screen navigation** — App list → App detail page → full-screen Settings (Compose NavHost, single shared AppBloc)
+- **🔔 Update prompt & "Update all"** — launch-time update prompt, "Update all" banner, filter badges, sorting, persisted filters
+- **🧠 MicroG managed by the app** — MicroG RE entries are built into the manager: stable follows the **Latest** release and dev follows the **Pre-release** of [MorpheApp/MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases), the APK **variant is matched to the device ABI** (arm64-v8a / armeabi-v7a / universal), optional **icon-hidden (noicon)** build, signature check before install
+- **🛠 Debug logs** — copy + save-as-file (SAF), session header (device/ROM/ABIs), crash capture
+- **🌐 App UI languages: English + Tiếng Việt** (this README is also available in [Tiếng Việt](docs/readme-vi.md))
 - **✍️ Signature verification** — catalog-published SHA-256 fingerprints are checked against the downloaded APK before any install session is committed
 - **📥 Resumable downloads** — HTTP Range resume (`.part` + metadata), 45s stall watchdog, adaptive retries; cancelling a download actually kills the transfer
 - **📺 3-screen navigation** — App list → App detail page → full-screen Settings (Compose NavHost, single shared AppBloc)
@@ -46,10 +50,9 @@ Ported the feature wave from upstream and added catalog automation:
 
 ### 🌍 **Language Support (English + Tiếng Việt)**
 - **In-app languages**: English and Tiếng Việt with instant switching (per-app locale)
-- **README translations**: Additional translated documentation under `docs/` (zh, es, fr, de, pt, ko, id, ar, cs)
 - **Visual Language Selector**: Flag icons with a dropdown in the full-screen Settings page
 
-![Chinese Interface](screenshots/main_screen_zh.jpg) ![Indonesian Light Theme](screenshots/main_screen_id_lighttheme.jpg)
+![Indonesian Light Theme](screenshots/main_screen_id_lighttheme.jpg)
 
 ### 🎨 **Modern Material Design 3 Interface**
 - **Adaptive Themes**: Full support for Light, Dark, and System themes
@@ -185,7 +188,7 @@ cd app-manager-plus
 ## 🎮 **How to Use**
 
 ### **First Launch**
-1. **Language Selection**: Choose your preferred language from 20+ options
+1. **Language Selection**: Choose English or Tiếng Việt
 2. **Theme Selection**: Pick Light, Dark, or System theme
 3. **Permissions**: Grant storage and installation permissions
 4. **App List**: Browse available applications
@@ -219,7 +222,7 @@ cd app-manager-plus
 ### **Configuration Options**
 - **Auto-Install**: Enable automatic installation of completed downloads
 - **Theme Selection**: Light, Dark, System themes
-- **Language Settings**: 20+ languages with instant switching
+- **Language Settings**: English + Tiếng Việt with instant switching
 - **Download Preferences**: Concurrent download limits, retry settings
 
 ## 🌐 **Supported Languages**
@@ -246,7 +249,7 @@ The app UI ships with two languages; the *README* is translated to more language
 - **Fixed All Major Bugs**: Download and installation issues resolved
 - **New Architecture**: Clean Architecture implementation
 - **Enhanced Performance**: Faster, more stable operation
-- **Multi-language Support**: 20+ languages vs previous 2-3
+- **Focused Language Support**: English + Tiếng Việt
 
 ### **Upgrading to 2.1.0**
 1. **Install over the old version** — signed with the same key, no uninstall needed (settings and favorites are kept)
@@ -316,7 +319,7 @@ cd app-manager-plus
 ### **Version 3.0.0 (Upstream)**
 - ✅ Complete application rewrite
 - ✅ Fixed all download and installation issues
-- ✅ Added 20+ language support
+- ✅ Added multi-language support (app UI now ships English + Tiếng Việt)
 - ✅ Implemented Material Design 3
 - ✅ Enhanced background download management
 - ✅ Added auto-install functionality

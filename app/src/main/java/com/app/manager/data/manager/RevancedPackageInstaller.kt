@@ -199,7 +199,7 @@ class RevancedPackageInstaller @Inject constructor(
             // Pre-checks that avoid opening a session certain to fail. The synthetic messages
             // reuse the platform's own failure names so InstallFailureReason classifies them
             // (and offers uninstall-and-retry) exactly as it would for the real thing.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 installedInfo(packageName)?.let { installed ->
                     val apkVersionCode = runCatching {
                         context.packageManager.getPackageArchiveInfo(apkFilePath, 0)?.longVersionCode
@@ -267,7 +267,7 @@ class RevancedPackageInstaller @Inject constructor(
                 // name in when it gets around to parsing the APK, and orphan matching on
                 // mySessions silently never works.
                 setAppPackageName(packageName)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     setOriginatingUid(Process.myUid())
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
