@@ -41,24 +41,30 @@ class SimpleDownloadManager @Inject constructor(
 
     fun getActiveDownloads(): Map<String, AppDownload> = activeDownloads.toMap()
 
-    fun cancelDownload(packageName: String) {
-        activeDownloads.remove(packageName)
+    fun cancelDownload(downloadKey: String) {
+        activeDownloads.remove(downloadKey)
         // Cancelling the call makes execute()/read throw an IOException in the download flow,
         // so the collecting job ends instead of the transfer silently running to completion.
-        activeCalls.remove(packageName)?.cancel()
+        activeCalls.remove(downloadKey)?.cancel()
     }
 
-    fun downloadApp(packageName: String, downloadUrl: String): Flow<AppDownload> = flow {
+    /**
+     * [downloadKey] identifies the catalog entry, not just the package: stable and dev entries
+     * of one app share the packageName but download different assets, so their calls, progress
+     * and files must never collide (keyed by [RevancedApp.entryKey] by the caller).
+     */
+    fun downloadApp(packageName: String, downloadUrl: String, downloadKey: String = packageName): Flow<AppDownload> = flow {
         val configuredPath = runCatching { preferencesManager.getAppConfig().downloadPath }.getOrDefault("")
         val internalDir = File(context.cacheDir, "downloads").apply { mkdirs() }
-        val outputFile = File(internalDir, "$packageName.apk")
-        val partFile = File(internalDir, "$packageName.apk.part")
-        val metaFile = File(internalDir, "$packageName.apk.part.meta")
+        val safeKey = downloadKey.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outputFile = File(internalDir, "$safeKey.apk")
+        val partFile = File(internalDir, "$safeKey.apk.part")
+        val metaFile = File(internalDir, "$safeKey.apk.part.meta")
 
-        // Single flight per package: a newer request replaces whatever is still running.
-        activeCalls[packageName]?.let { previous ->
+        // Single flight per entry: a newer request replaces whatever is still running.
+        activeCalls[downloadKey]?.let { previous ->
             previous.cancel()
-            activeCalls.remove(packageName, previous)
+            activeCalls.remove(downloadKey, previous)
         }
 
         // Bytes already in the .part file, resumed via an HTTP Range request.
@@ -69,7 +75,7 @@ class SimpleDownloadManager @Inject constructor(
 
         while (completedDownload == null) {
             val call = buildCall(downloadUrl, received)
-            activeCalls[packageName] = call
+            activeCalls[downloadKey] = call
             try {
                 val response = call.execute()
                 if (!response.isSuccessful) {
@@ -172,8 +178,8 @@ class SimpleDownloadManager @Inject constructor(
                 emit(completed)
                 completedDownload = completed
             } catch (e: IOException) {
-                val userCancelled = !activeCalls.containsKey(packageName)
-                if (userCancelled || call.isCanceled() && !activeCalls.containsKey(packageName)) {
+                val userCancelled = !activeCalls.containsKey(downloadKey)
+                if (userCancelled || call.isCanceled() && !activeCalls.containsKey(downloadKey)) {
                     throw IOException("Download cancelled: $packageName", e)
                 }
                 // Keep the .part file and its metadata — the next attempt resumes from there.
@@ -182,7 +188,7 @@ class SimpleDownloadManager @Inject constructor(
                 attempt++
                 delay(RETRY_BACKOFF_MS * attempt)
             } finally {
-                activeCalls.remove(packageName, call)
+                activeCalls.remove(downloadKey, call)
             }
         }
 

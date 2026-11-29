@@ -15,7 +15,8 @@ sealed class AppEvent {
     data object BackgroundRefreshApps : AppEvent()
     data class UpdateSingleApp(val app: com.app.manager.domain.model.RevancedApp) : AppEvent()
     
-    data class DownloadApp(val packageName: String, val downloadUrl: String) : AppEvent()
+    /** @param entryKey identifies the catalog entry (stable/dev share a packageName) — see [com.app.manager.domain.model.RevancedApp.entryKey]. */
+    data class DownloadApp(val packageName: String, val downloadUrl: String, val entryKey: String? = null) : AppEvent()
     data class InstallApp(val packageName: String, val apkFilePath: String) : AppEvent()
     data class UninstallApp(val packageName: String) : AppEvent()
     /** Proceed with a MicroG uninstall after the dependent-apps warning was confirmed. */
@@ -29,7 +30,8 @@ sealed class AppEvent {
     
     // New events for improved flow
     data class RetryInstallation(val packageName: String, val apkFilePath: String, val shouldUninstallFirst: Boolean = false) : AppEvent()
-    data class CancelDownload(val packageName: String) : AppEvent()
+    /** @param entryKey identifies the catalog entry being cancelled — see [com.app.manager.domain.model.RevancedApp.entryKey]. */
+    data class CancelDownload(val packageName: String, val entryKey: String? = null) : AppEvent()
     data class ConfirmUninstallBeforeReinstall(val packageName: String, val apkFilePath: String) : AppEvent()
     data class ShowConfirmationDialog(val title: String, val message: String, val onConfirm: AppEvent, val onCancel: AppEvent? = null) : AppEvent()
     data object DismissDialog : AppEvent()

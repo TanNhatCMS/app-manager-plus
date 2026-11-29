@@ -639,7 +639,7 @@ private fun AppListScreen(
                 app = app,
                 onCardClick = { onOpenDetail(app.packageName) },
                 onDownloadClick = {
-                    onEvent(AppEvent.DownloadApp(app.packageName, app.downloadUrl))
+                    onEvent(AppEvent.DownloadApp(app.packageName, app.downloadUrl, app.entryKey))
                 },
                 onInstallClick = {
                     // This will be called internally after download completes
@@ -659,7 +659,7 @@ private fun AppListScreen(
                 showInstallMicrog = app.requiresMicroG && microgEntry != null && isMicrogMissing,
                 onInstallMicrogClick = {
                     microgEntry?.let {
-                        onEvent(AppEvent.DownloadApp(it.packageName, it.downloadUrl))
+                        onEvent(AppEvent.DownloadApp(it.packageName, it.downloadUrl, it.entryKey))
                     }
                 }
             )

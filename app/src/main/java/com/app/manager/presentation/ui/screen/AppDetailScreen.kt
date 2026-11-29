@@ -312,7 +312,7 @@ private fun DetailActionButton(
 @Composable
 private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
     val onDownload: () -> Unit = {
-        bloc.handleEvent(AppEvent.DownloadApp(app.packageName, app.downloadUrl))
+        bloc.handleEvent(AppEvent.DownloadApp(app.packageName, app.downloadUrl, app.entryKey))
     }
     val onOpen: () -> Unit = { bloc.handleEvent(AppEvent.OpenApp(app.packageName)) }
     val onUninstall: () -> Unit = { bloc.handleEvent(AppEvent.UninstallApp(app.packageName)) }
@@ -384,7 +384,7 @@ private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
             }
             AppStatus.DOWNLOADING -> {
                 OutlinedButton(
-                    onClick = { bloc.handleEvent(AppEvent.CancelDownload(app.packageName)) },
+                    onClick = { bloc.handleEvent(AppEvent.CancelDownload(app.packageName, app.entryKey)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .tvFocusBorder(shape = RoundedCornerShape(10.dp))
