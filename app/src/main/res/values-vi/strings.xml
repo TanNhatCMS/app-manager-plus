@@ -242,4 +242,11 @@
     <string name="reinstall_uninstall_first">Gỡ rồi tự động cài lại</string>
     <!-- Installed build newer than this channel's latest -->
     <string name="installed_newer_hint">Bản đã cài mới hơn bản mới nhất của kênh này (thường là bản dev)</string>
+    <!-- SAI as the replacement installer -->
+    <string name="use_sai_installer">Dùng SAI làm trình cài đặt</string>
+    <string name="use_sai_installer_description">Giao APK cho SAI (fork tannhatcms/SAI) thay cho trình cài hệ thống. Ứng dụng sẽ đề nghị tải SAI nếu máy chưa có.</string>
+    <string name="sai_not_installed_title">Chưa cài trình cài SAI</string>
+    <string name="sai_not_installed_message">Tải SAI bản mới nhất từ GitHub (tannhatcms/SAI) về và cài làm trình cài thay thế?</string>
+    <string name="sai_download_started">Đang tải trình cài SAI…</string>
+    <string name="sai_download_failed">Không tải được SAI: %1$s</string>
 </resources>

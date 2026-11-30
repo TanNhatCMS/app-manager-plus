@@ -26,6 +26,8 @@ sealed class AppEvent {
     data class ReinstallApp(val packageName: String) : AppEvent()
     /** Reinstall without uninstalling — the new build installs straight over the app, keeping its data. */
     data class ReinstallOver(val packageName: String, val entryKey: String? = null) : AppEvent()
+    /** Fetch the latest SAI fork release and install it as the replacement installer. */
+    data object DownloadSaiInstaller : AppEvent()
     data class OpenApp(val packageName: String) : AppEvent()
     data class UpdateAppProgress(val packageName: String, val progress: Float) : AppEvent()
     data class UpdateAppStatus(val packageName: String, val status: AppStatus) : AppEvent()

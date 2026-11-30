@@ -242,4 +242,11 @@
     <string name="reinstall_uninstall_first">Uninstall, then reinstall</string>
     <!-- Installed build newer than this channel's latest -->
     <string name="installed_newer_hint">The installed build is newer than the latest build of this channel (usually a dev build)</string>
+    <!-- SAI as the replacement installer -->
+    <string name="use_sai_installer">Use SAI as the installer</string>
+    <string name="use_sai_installer_description">Hand APKs to the SAI fork (tannhatcms/SAI) instead of the system installer. The app offers to download SAI when it is missing.</string>
+    <string name="sai_not_installed_title">SAI installer is not installed</string>
+    <string name="sai_not_installed_message">Download the latest SAI build from GitHub (tannhatcms/SAI) and install it as the replacement installer?</string>
+    <string name="sai_download_started">Downloading SAI installer…</string>
+    <string name="sai_download_failed">Could not download SAI: %1$s</string>
 </resources>

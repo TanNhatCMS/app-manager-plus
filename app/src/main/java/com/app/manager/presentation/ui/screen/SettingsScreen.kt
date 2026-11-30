@@ -83,6 +83,7 @@ fun SettingsScreen(
     var patchUpdatesEnabled by remember(currentConfig) { mutableStateOf(currentConfig.patchUpdatesEnabled) }
     var microgIconHidden by remember(currentConfig) { mutableStateOf(currentConfig.microgIconHidden) }
     var recordAsPlayStore by remember(currentConfig) { mutableStateOf(currentConfig.recordAsPlayStore) }
+    var useSaiInstaller by remember(currentConfig) { mutableStateOf(currentConfig.useSaiInstaller) }
     var downloadPath by remember(currentConfig) { mutableStateOf(currentConfig.downloadPath) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -203,6 +204,13 @@ fun SettingsScreen(
                     onCheckedChange = { recordAsPlayStore = it },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+                SettingsSwitchRow(
+                    title = stringResource(R.string.use_sai_installer),
+                    subtitle = stringResource(R.string.use_sai_installer_description),
+                    checked = useSaiInstaller,
+                    onCheckedChange = { useSaiInstaller = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
 
                 // Vendor & beta section
                 SettingsSectionHeader(stringResource(R.string.settings_section_beta))
@@ -279,7 +287,8 @@ fun SettingsScreen(
                                 autoUpdateCheck = autoUpdateCheck,
                                 patchUpdatesEnabled = patchUpdatesEnabled,
                                 microgIconHidden = microgIconHidden,
-                                recordAsPlayStore = recordAsPlayStore
+                                recordAsPlayStore = recordAsPlayStore,
+                                useSaiInstaller = useSaiInstaller
                             )
                         )
                     },

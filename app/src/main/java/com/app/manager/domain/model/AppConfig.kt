@@ -15,7 +15,8 @@ data class AppConfig(
     val autoUpdateCheck: Boolean = true,    // daily background update notification
     val patchUpdatesEnabled: Boolean = true, // offer patch-only updates (same app version)
     val microgIconHidden: Boolean = false,   // install the icon-hidden (noicon) MicroG build
-    val recordAsPlayStore: Boolean = false   // install through the system installer as if from Google Play
+    val recordAsPlayStore: Boolean = false,  // install through the system installer as if from Google Play
+    val useSaiInstaller: Boolean = false     // hand APKs to the SAI fork instead of the system installer
 )
 
 /**

@@ -50,8 +50,17 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import androidx.core.content.FileProvider
 import android.content.pm.PackageInstaller
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import com.app.manager.core.di.NetworkModule.DownloadClient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,7 +82,8 @@ class AppBloc @Inject constructor(
     private val packageInstaller: RevancedPackageInstaller,
     private val installedBuildStore: com.app.manager.core.common.InstalledBuildStore,
     private val downloadStateRepository: DownloadStateRepository,
-    private val packageChangedReceiver: PackageChangedReceiver
+    private val packageChangedReceiver: PackageChangedReceiver,
+    @DownloadClient private val okHttpClient: OkHttpClient
 ) : ViewModel(), DefaultLifecycleObserver {
 
     companion object {
@@ -81,6 +91,12 @@ class AppBloc @Inject constructor(
 
         /** Installer attribution for the "Record install as from Play Store" option. */
         private const val PLAY_STORE_PACKAGE = "com.android.vending"
+
+        /** ApplicationIds the SAI fork may be installed under (the workflow builds the fdroid flavor). */
+        private val SAI_PACKAGES = listOf("com.aefyr.sai.fdroid", "com.aefyr.sai")
+
+        /** The fork's own releases feed the "Use SAI as the installer" downloader. */
+        private const val SAI_LATEST_RELEASE_API = "https://api.github.com/repos/tannhatcms/SAI/releases/latest"
         private const val MAX_LOG_ENTRIES = 500
 
         /** The package every MicroG build installs as — catalog entries flagged `requiresMicroG`
@@ -742,6 +758,7 @@ class AppBloc @Inject constructor(
             is AppEvent.ShowReinstallConfirmation -> showReinstallConfirmation(event.packageName, event.entryKey)
             is AppEvent.ReinstallApp -> reinstallApp(event.packageName)
             is AppEvent.ReinstallOver -> reinstallOver(event.packageName, event.entryKey)
+            is AppEvent.DownloadSaiInstaller -> downloadSai()
             is AppEvent.OpenApp -> openApp(event.packageName)
             is AppEvent.UpdateAppProgress -> updateAppProgress(event.packageName, event.progress)
             is AppEvent.UpdateAppStatus -> updateAppStatus(event.packageName, event.status)
@@ -1449,6 +1466,23 @@ class AppBloc @Inject constructor(
                     Log.i(TAG, "Signature verified for $packageName against published fingerprint")
                 }
 
+                // SAI as the replacement installer: when the option is on and SAI is
+                // installed, hand the APK to SAI (its own session installer takes over,
+                // with its confirmation dialog). Completion arrives through the package
+                // changed events. Installing SAI itself always goes through our own
+                // session flow so it cannot recurse.
+                if (!requireUserAction && packageName !in SAI_PACKAGES && preferencesManager.getUseSaiInstaller()) {
+                    if (!isSaiInstalled()) {
+                        promptSaiDownloadOnce()
+                    } else if (installViaSai(packageName, apkFilePath)) {
+                        Log.i(TAG, "Handed the install of $packageName to SAI")
+                        updateAppStatus(packageName, AppStatus.INSTALLING)
+                        return@launch
+                    }
+                    // SAI missing or failed to launch: fall through to the session flow
+                    // so the install still happens the ordinary way.
+                }
+
                 // "Record install as from Play Store": the session flow always records this app
                 // as the source, so with the option on, the APK goes through the system installer
                 // attributed to Google Play instead. Completion arrives through the package
@@ -1518,6 +1552,94 @@ class AppBloc @Inject constructor(
             true
         }.onFailure { Log.e(TAG, "Could not launch the system installer for $packageName", it) }
             .getOrDefault(false)
+    }
+
+    /** Whether the SAI fork is installed under any of its known application ids. */
+    private fun isSaiInstalled(): Boolean {
+        return SAI_PACKAGES.any { pkg ->
+            runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+        }
+    }
+
+    /**
+     * Hand the APK at [apkFilePath] to the SAI fork through its ACTION_VIEW proxy — SAI
+     * loads it into its own installer flow (single APK and splits alike).
+     */
+    private fun installViaSai(packageName: String, apkFilePath: String): Boolean {
+        val apkFile = File(apkFilePath)
+        if (!apkFile.exists()) return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            var launched = false
+            for (saiPackage in SAI_PACKAGES) {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setPackage(saiPackage)
+                }
+                if (runCatching { context.startActivity(intent) }.isSuccess) {
+                    launched = true
+                    break
+                }
+            }
+            launched
+        }.onFailure { Log.e(TAG, "Could not hand the APK to SAI for $packageName", it) }
+            .getOrDefault(false)
+    }
+
+    private var saiDownloadPrompted = false
+
+    /** Offer to fetch the SAI fork from GitHub once per process when it is needed but missing. */
+    private fun promptSaiDownloadOnce() {
+        if (saiDownloadPrompted) return
+        saiDownloadPrompted = true
+        Log.w(TAG, "SAI installer requested but not installed — offering the download")
+        showConfirmationDialog(
+            stringProvider.getString(R.string.sai_not_installed_title),
+            stringProvider.getString(R.string.sai_not_installed_message),
+            AppEvent.DownloadSaiInstaller,
+            AppEvent.DismissDialog
+        )
+    }
+
+    /**
+     * Download the newest SAI fork release APK and auto-install it through our own session
+     * flow — it must never recurse back into the SAI hand-off.
+     */
+    private fun downloadSai() {
+        dismissDialog()
+        viewModelScope.launch {
+            try {
+                val assetUrl = withContext(Dispatchers.IO) {
+                    val request = Request.Builder().url(SAI_LATEST_RELEASE_API).build()
+                    okHttpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                        val body = response.body?.string() ?: throw IOException("Empty response")
+                        val assets = Json.parseToJsonElement(body).jsonObject["assets"]?.jsonArray
+                            ?: throw IOException("Release has no assets")
+                        val assetUrl = assets.map { it.jsonObject }
+                            .filter {
+                                val name = it["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                                name.startsWith("sai-release-") && name.endsWith(".apk")
+                            }
+                            .mapNotNull { it["browser_download_url"]?.jsonPrimitive?.contentOrNull }
+                            .firstOrNull() ?: throw IOException("No sai-release-*.apk asset in the latest release")
+                        assetUrl
+                    }
+                }
+                Log.i(TAG, "Downloading SAI installer from $assetUrl")
+                showToast(stringProvider.getString(R.string.sai_download_started))
+
+                // A stale SAI APK from an earlier fetch must not be reinstalled as "latest".
+                File(context.cacheDir, "downloads/com.aefyr.sai.fdroid_sai.apk").delete()
+                File(context.cacheDir, "downloads/com.aefyr.sai.fdroid.apk").delete()
+
+                downloadApp(SAI_PACKAGES.first(), assetUrl)
+            } catch (e: Exception) {
+                Log.e(TAG, "SAI download failed", e)
+                showError(stringProvider.getString(R.string.sai_download_failed, e.message ?: "Unknown error"))
+            }
+        }
     }
 
     /**
@@ -2312,6 +2434,7 @@ statusForEntry(app, installedVersion)
             is AppEvent.ShowReinstallConfirmation -> "ShowReinstallConfirmation ${event.packageName}"
             is AppEvent.ReinstallApp -> "ReinstallApp ${event.packageName}"
             is AppEvent.ReinstallOver -> "ReinstallOver ${event.packageName}"
+            AppEvent.DownloadSaiInstaller -> "DownloadSaiInstaller"
             is AppEvent.OpenApp -> "OpenApp ${event.packageName}"
             is AppEvent.SearchApps -> "SearchApps '${event.query}'"
             AppEvent.ClearSearch -> "ClearSearch"
