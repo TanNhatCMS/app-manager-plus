@@ -3,11 +3,11 @@
     {
       "packageName": "com.app.manager",
       "title": "App Manager Plus",
-      "versionCode": 9,
-      "versionName": "3.6.30",
-      "description": "App Manager Plus v3.6.30",
+      "versionCode": 10,
+      "versionName": "3.6.31",
+      "description": "App Manager Plus v3.6.31",
       "iconUrl": "https://avatars.githubusercontent.com/u/101597779?s=48&v=4",
-      "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/v3.6.30/app-manager-plus-release-v3.6.30.apk",
+      "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/v3.6.31/app-manager-plus-release-v3.6.31.apk",
       "requiresMicroG": false,
       "index": 1
     }
