@@ -240,4 +240,6 @@
     <string name="reinstall_options_message">Chọn cách cài lại. Cài đè giữ nguyên dữ liệu ứng dụng; gỡ cài trước sẽ xóa sạch dữ liệu.</string>
     <string name="reinstall_over">Cài đè</string>
     <string name="reinstall_uninstall_first">Gỡ rồi tự động cài lại</string>
+    <!-- Installed build newer than this channel's latest -->
+    <string name="installed_newer_hint">Bản đã cài mới hơn bản mới nhất của kênh này (thường là bản dev)</string>
 </resources>

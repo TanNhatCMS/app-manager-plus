@@ -8,23 +8,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * What this manager installed for a package: written when its own install succeeds, so the patch
- * version of the build on the device is known exactly rather than guessed (see [PatchUpdate]).
+ * What this manager installed for one catalog entry: written when its own install succeeds, so the
+ * patch version and the source channel of the build on the device are known exactly rather than
+ * guessed (see [PatchUpdate]).
  *
- * Only trusted while [versionName] and [lastUpdateTime] still match the installed package — any
- * other install (a browser download, another store) changes lastUpdateTime and retires it.
+ * Keyed by the catalog entry's key, not the package name — stable and dev entries of one app share
+ * a package but track different builds, and both records can coexist for one device. Only trusted
+ * while [versionName] and [lastUpdateTime] still match the installed package — any other install
+ * (a browser download, another store) changes lastUpdateTime and retires it.
  */
 @Serializable
 data class InstalledBuildRecord(
+    val packageName: String,
+    val channel: String? = null,
     val versionName: String,
     val patchVersion: String,
     val lastUpdateTime: Long
 )
 
-/**
- * One JSON record per package, kept in SharedPreferences and cached in memory. It is written only
- * from this manager's own PackageInstaller success result.
- */
 @Singleton
 class InstalledBuildStore @Inject constructor(
     @ApplicationContext context: Context
@@ -33,23 +34,49 @@ class InstalledBuildStore @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val cache = HashMap<String, InstalledBuildRecord?>()
 
-    fun get(packageName: String): InstalledBuildRecord? {
-        if (cache.containsKey(packageName)) return cache[packageName]
-        val record = prefs.getString(packageName, null)?.let { raw ->
+    fun get(entryKey: String): InstalledBuildRecord? {
+        if (cache.containsKey(entryKey)) return cache[entryKey]
+        val record = prefs.getString(entryKey, null)?.let { raw ->
             runCatching { json.decodeFromString<InstalledBuildRecord>(raw) }.getOrNull()
         }
-        cache[packageName] = record
+        cache[entryKey] = record
         return record
     }
 
-    fun put(packageName: String, record: InstalledBuildRecord) {
-        cache[packageName] = record
-        prefs.edit().putString(packageName, json.encodeToString(InstalledBuildRecord.serializer(), record)).apply()
+    fun put(entryKey: String, record: InstalledBuildRecord) {
+        cache[entryKey] = record
+        prefs.edit().putString(entryKey, json.encodeToString(InstalledBuildRecord.serializer(), record)).apply()
     }
 
-    fun remove(packageName: String) {
-        cache[packageName] = null
-        prefs.edit().remove(packageName).apply()
+    fun remove(entryKey: String) {
+        cache[entryKey] = null
+        prefs.edit().remove(entryKey).apply()
+    }
+
+    /** Drop every record of [packageName] — the package was uninstalled, so nothing stays attributed. */
+    fun removeForPackage(packageName: String) {
+        val keys = prefs.all.keys.filter { key ->
+            decode(key)?.packageName == packageName || cache[key]?.packageName == packageName
+        }
+        keys.forEach { remove(it) }
+    }
+
+    /**
+     * The record that describes what is actually installed for [packageName]: the entry whose
+     * install wrote the newest record, i.e. the channel the current build came from.
+     */
+    fun findCurrentForPackage(packageName: String): Pair<String, InstalledBuildRecord>? {
+        val records = prefs.all.keys.mapNotNull { key ->
+            decode(key)?.let { key to it } ?: cache[key]?.let { key to it }
+        }.filter { it.second.packageName == packageName }
+
+        return records.maxByOrNull { it.second.lastUpdateTime }
+    }
+
+    private fun decode(key: String): InstalledBuildRecord? {
+        return prefs.getString(key, null)?.let { raw ->
+            runCatching { json.decodeFromString<InstalledBuildRecord>(raw) }.getOrNull()
+        }
     }
 
     private companion object {

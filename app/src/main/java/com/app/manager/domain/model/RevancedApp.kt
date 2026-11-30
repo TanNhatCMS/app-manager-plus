@@ -54,6 +54,8 @@ data class RevancedApp(
 enum class AppStatus {
     NOT_INSTALLED,
     UP_TO_DATE,
+    /** The device runs a build newer than this entry's latest (typically a sibling channel's build). */
+    INSTALLED_NEWER,
     UPDATE_AVAILABLE,
     DOWNLOADING,
     INSTALLING,

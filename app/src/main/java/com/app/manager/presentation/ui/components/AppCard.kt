@@ -153,8 +153,18 @@ fun AppCard(
                             )
                         }
                     }
+
+                    if (app.status == AppStatus.INSTALLED_NEWER) {
+                        Text(
+                            text = stringResource(R.string.installed_newer_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF2196F3),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                
+
                 // Favorite star button
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
@@ -355,7 +365,7 @@ fun AppCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    AppStatus.UP_TO_DATE -> {
+                    AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER -> {
                         CompactActionButton(
                             text = stringResource(R.string.open),
                             icon = Icons.Default.PlayArrow,
@@ -445,6 +455,14 @@ private fun AppStatusIndicator(
             Text(
                 text = "✓",
                 color = Color(0xFF4CAF50),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = modifier
+            )
+        }
+        AppStatus.INSTALLED_NEWER -> {
+            Text(
+                text = "✓",
+                color = Color(0xFF2196F3),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = modifier
             )

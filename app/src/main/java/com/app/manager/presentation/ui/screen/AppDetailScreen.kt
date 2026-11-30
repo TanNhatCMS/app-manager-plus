@@ -185,6 +185,13 @@ fun AppDetailScreen(
                 value = app.currentVersion ?: stringResource(R.string.filter_not_installed).replaceFirstChar { it.lowercase() }
             )
             DetailInfoRow(label = stringResource(R.string.latest_label), value = app.latestVersionName)
+            if (app.status == AppStatus.INSTALLED_NEWER) {
+                Text(
+                    text = stringResource(R.string.installed_newer_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             app.variantLabel?.takeIf { it.isNotBlank() }?.let {
                 DetailInfoRow(label = stringResource(R.string.detail_variant), value = it)
             }
@@ -354,7 +361,7 @@ private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
                     )
                 }
             }
-            AppStatus.UP_TO_DATE -> {
+            AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DetailActionButton(
                         text = stringResource(R.string.open),

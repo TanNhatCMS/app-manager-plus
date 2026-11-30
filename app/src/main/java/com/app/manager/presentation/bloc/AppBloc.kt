@@ -256,7 +256,9 @@ class AppBloc @Inject constructor(
                 when (result) {
                     is InstallationResult.Success -> {
                         Log.i(TAG, "✅ Installation successful: ${result.packageName}")
-                        recordInstalledBuild(result.packageName)
+                        // The still-queued item is the one this result belongs to, and its key
+                        // tells which channel's build was installed (stable/dev share a package).
+                        recordInstalledBuild(result.packageName, installationQueue.firstOrNull()?.entryKey)
                         handleInstallationSuccess(result.packageName, appManager.getInstalledVersionName(result.packageName) ?: "Unknown")
                         // Clean up queue after successful installation
                         Log.i(TAG, "🔄 Installation success - cleaning up queue")
@@ -443,7 +445,7 @@ class AppBloc @Inject constructor(
                             AppStatus.INSTALLING -> {
                                 // Resolve the actual install state so first-time installs show
                                 // NOT_INSTALLED and updates show UPDATE_AVAILABLE.
-                                val actual = resolveActualStatus(app.packageName)
+                                val actual = resolveActualStatus(app.packageName, app.entryKey)
                                 Log.i(TAG, "🔄 Resetting ${app.packageName} from ${app.status} to $actual")
                                 app.copy(status = actual, downloadProgress = 0f)
                             }
@@ -1076,15 +1078,19 @@ class AppBloc @Inject constructor(
      * written only when the installed version is the owner entry's build, so a catalog that moved
      * to a new app version records nothing rather than a wrong pair.
      */
-    private fun recordInstalledBuild(packageName: String) {
+    private fun recordInstalledBuild(packageName: String, entryKey: String? = null) {
         val versionName = appManager.getInstalledVersionName(packageName) ?: return
         val lastUpdateTime = appManager.getInstalledLastUpdateTime(packageName) ?: 0L
-        val app = (_state.value as? AppState.Success)?.apps?.find { it.packageName == packageName } ?: return
+        val app = (_state.value as? AppState.Success)?.apps?.find {
+            if (entryKey != null) it.entryKey == entryKey else it.packageName == packageName
+        } ?: return
         val patchVersion = app.patchVersion ?: return
         if (VersionComparator.compare(versionName, app.latestVersionName) != 0) return
         installedBuildStore.put(
-            packageName,
+            app.entryKey,
             com.app.manager.core.common.InstalledBuildRecord(
+                packageName = packageName,
+                channel = app.channel,
                 versionName = versionName,
                 patchVersion = patchVersion,
                 lastUpdateTime = lastUpdateTime
@@ -1529,11 +1535,7 @@ class AppBloc @Inject constructor(
                 val newStatus = if (isInstalled) {
                     val installedVersion = appManager.getInstalledVersionName(packageName)
                     if (installedVersion != null) {
-                        when (compareVersions(installedVersion, app.latestVersionName)) {
-                            0 -> AppStatus.UP_TO_DATE
-                            1 -> AppStatus.UP_TO_DATE
-                            else -> AppStatus.UPDATE_AVAILABLE
-                        }
+statusForEntry(app, installedVersion)
                     } else {
                         AppStatus.NOT_INSTALLED
                     }
@@ -1628,16 +1630,12 @@ class AppBloc @Inject constructor(
         if (currentState is AppState.Success) {
             val app = currentState.apps.find { it.packageName == packageName }
             app?.let {
-                val newStatus = when (compareVersions(installedVersion, app.latestVersionName)) {
-                    0 -> AppStatus.UP_TO_DATE  // Same version as latest
-                    1 -> AppStatus.UP_TO_DATE  // Installed version is newer than latest
-                    else -> AppStatus.UPDATE_AVAILABLE  // Still needs update (rare case)
-                }
-                
                 val updatedApps = currentState.apps.map { appItem ->
                     if (appItem.packageName == packageName) {
                         appItem.copy(
-                            status = newStatus,
+                            // Per-entry status: the device version compared against each
+                            // entry's own latest (stable/dev share the packageName).
+                            status = statusForEntry(appItem, installedVersion),
                             currentVersion = installedVersion,
                             downloadProgress = 0f
                         )
@@ -1732,13 +1730,7 @@ class AppBloc @Inject constructor(
                     // Determine new status based on installation state
                     val newStatus = when {
                         !isInstalled -> AppStatus.NOT_INSTALLED
-                        installedVersion != null -> {
-                            when (compareVersions(installedVersion, appToUpdate.latestVersionName)) {
-                                0 -> AppStatus.UP_TO_DATE  // Same version
-                                1 -> AppStatus.UP_TO_DATE  // Installed version is newer
-                                else -> AppStatus.UPDATE_AVAILABLE  // Latest version is newer
-                            }
-                        }
+                        installedVersion != null -> statusForEntry(appToUpdate, installedVersion)
                         else -> AppStatus.NOT_INSTALLED
                     }
                     
@@ -1813,11 +1805,7 @@ class AppBloc @Inject constructor(
                 val newStatus = if (isInstalled) {
                     val installedVersion = appManager.getInstalledVersionName(packageName)
                     if (installedVersion != null) {
-                        when (compareVersions(installedVersion, app.latestVersionName)) {
-                            0 -> AppStatus.UP_TO_DATE
-                            1 -> AppStatus.UP_TO_DATE
-                            else -> AppStatus.UPDATE_AVAILABLE
-                        }
+statusForEntry(app, installedVersion)
                     } else {
                         AppStatus.NOT_INSTALLED
                     }
@@ -2496,13 +2484,25 @@ class AppBloc @Inject constructor(
      * Determine the correct AppStatus for a package by querying the PackageManager.
      * Used to restore status after a download cancel or failure.
      */
-    private fun resolveActualStatus(packageName: String): AppStatus {
+    private fun resolveActualStatus(packageName: String, entryKey: String? = null): AppStatus {
         if (!appManager.isAppInstalled(packageName)) return AppStatus.NOT_INSTALLED
         val installedVersion = appManager.getInstalledVersionName(packageName) ?: return AppStatus.NOT_INSTALLED
-        val latestVersion = (_state.value as? AppState.Success)
-            ?.apps?.find { it.packageName == packageName }?.latestVersionName ?: return AppStatus.UP_TO_DATE
-        return when (compareVersions(installedVersion, latestVersion)) {
-            0, 1 -> AppStatus.UP_TO_DATE
+        val app = (_state.value as? AppState.Success)?.apps?.find {
+            if (entryKey != null) it.entryKey == entryKey else it.packageName == packageName
+        } ?: return AppStatus.UP_TO_DATE
+        return statusForEntry(app, installedVersion)
+    }
+
+    /**
+     * Status for one catalog entry from the device's installed version. A build newer than
+     * the entry's latest (typically a sibling channel's build — dev installed over stable)
+     * is not "up to date": it gets its own status instead of a green checkmark.
+     */
+    private fun statusForEntry(app: com.app.manager.domain.model.RevancedApp, installedVersion: String?): AppStatus {
+        if (installedVersion == null) return AppStatus.NOT_INSTALLED
+        return when (VersionComparator.compare(installedVersion, app.latestVersionName)) {
+            1 -> AppStatus.INSTALLED_NEWER
+            0 -> AppStatus.UP_TO_DATE
             else -> AppStatus.UPDATE_AVAILABLE
         }
     }

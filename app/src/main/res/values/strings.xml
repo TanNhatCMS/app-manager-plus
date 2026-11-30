@@ -240,4 +240,6 @@
     <string name="reinstall_options_message">Choose how to reinstall. Installing over keeps the app\'s data; uninstalling first wipes it.</string>
     <string name="reinstall_over">Install over</string>
     <string name="reinstall_uninstall_first">Uninstall, then reinstall</string>
+    <!-- Installed build newer than this channel's latest -->
+    <string name="installed_newer_hint">The installed build is newer than the latest build of this channel (usually a dev build)</string>
 </resources>
