@@ -32,6 +32,8 @@ sealed class AppEvent {
     data object LoadSaiStatus : AppEvent()
     /** Query the fork's latest GitHub release for the Settings plugin section. */
     data object SaiCheckUpdate : AppEvent()
+    /** Open the battery-optimization screen for microG (HyperOS 3 suspends it otherwise). */
+    data object OpenMicrogBatterySettings : AppEvent()
     data class OpenApp(val packageName: String) : AppEvent()
     data class UpdateAppProgress(val packageName: String, val progress: Float) : AppEvent()
     data class UpdateAppStatus(val packageName: String, val status: AppStatus) : AppEvent()
@@ -73,7 +75,6 @@ sealed class AppEvent {
     data class ToggleFavorite(val packageName: String) : AppEvent()
 
     // Vendor & beta events (V2)
-    data class SelectVendor(val vendor: String) : AppEvent()
     data class ToggleShowBeta(val enabled: Boolean) : AppEvent()
     data object ClearDownloadCache : AppEvent()
     

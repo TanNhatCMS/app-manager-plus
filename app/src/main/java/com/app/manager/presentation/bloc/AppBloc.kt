@@ -2,10 +2,14 @@ package com.app.manager.presentation.bloc
 
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -146,7 +150,6 @@ class AppBloc @Inject constructor(
     
     // V2 vendor/beta filtering
     private var allFetchedApps: List<RevancedApp> = emptyList()
-    private var selectedVendor: String? = null
     private val maxProgressPerDownload = ConcurrentHashMap<String, Float>()
     private val activeDownloadUrls = ConcurrentHashMap<String, String>()
     private var showBeta: Boolean = false
@@ -630,22 +633,12 @@ class AppBloc @Inject constructor(
     // --- V2 vendor/beta filtering helpers ---
 
     private fun filterAppsByVendorAndBeta(apps: List<RevancedApp>): List<RevancedApp> {
-        val vendor = selectedVendor
-        if (vendor == null) return apps
+        // MorPhe only — the ReVanced vendor is no longer offered.
         return apps.filter { app ->
             val isManager = app.vendor == null
-            val matchesVendor = isManager || app.vendor == vendor
             val passesBeta = showBeta || app.channel != "beta"
-            matchesVendor && passesBeta
+            (isManager || app.vendor == "morphe") && passesBeta
         }
-    }
-
-    private fun selectVendor(vendor: String) {
-        Log.i(TAG, "Vendor selected: $vendor")
-        selectedVendor = vendor
-        preferencesManager.setSelectedVendor(vendor)
-        updateConfigInState { it.copy(vendor = vendor) }
-        reapplyVendorFilter()
     }
 
     private fun toggleShowBeta(enabled: Boolean) {
@@ -716,7 +709,6 @@ class AppBloc @Inject constructor(
 
     private fun storeAndFilter(apps: List<RevancedApp>, config: AppConfig): List<RevancedApp> {
         allFetchedApps = apps
-        selectedVendor = config.vendor
         showBeta = config.showBeta
         favoriteSet = preferencesManager.getFavorites()
         return filterAppsByVendorAndBeta(apps)
@@ -764,6 +756,7 @@ class AppBloc @Inject constructor(
             is AppEvent.DownloadSaiInstaller -> downloadSai()
             is AppEvent.LoadSaiStatus -> refreshSaiStatus()
             is AppEvent.SaiCheckUpdate -> checkSaiUpdate()
+            is AppEvent.OpenMicrogBatterySettings -> openMicrogBatterySettings()
             is AppEvent.OpenApp -> openApp(event.packageName)
             is AppEvent.UpdateAppProgress -> updateAppProgress(event.packageName, event.progress)
             is AppEvent.UpdateAppStatus -> updateAppStatus(event.packageName, event.status)
@@ -794,7 +787,6 @@ class AppBloc @Inject constructor(
             )
             
             // Vendor & beta events (V2)
-            is AppEvent.SelectVendor -> selectVendor(event.vendor)
             is AppEvent.ToggleShowBeta -> toggleShowBeta(event.enabled)
             is AppEvent.ClearDownloadCache -> clearDownloadCache()
             is AppEvent.ToggleFavorite -> toggleFavorite(event.packageName)
@@ -1631,6 +1623,68 @@ class AppBloc @Inject constructor(
         )
     }
 
+    private var microgBatteryPromptShown = false
+
+    /**
+     * Offer the battery-optimization screen once per process when microG lands without an
+     * exemption — HyperOS 3 suspends it in the background and ReVanced apps then break.
+     */
+    private fun promptMicrogBatteryExemption() {
+        if (microgBatteryPromptShown) return
+        microgBatteryPromptShown = true
+        val isExempt = runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isIgnoringBatteryOptimizations(MICROG_PACKAGE)
+        }.getOrDefault(true)
+        if (isExempt) return
+        Log.i(TAG, "microG installed without battery-optimization exemption — offering settings")
+        showConfirmationDialog(
+            stringProvider.getString(R.string.microg_battery_title),
+            stringProvider.getString(R.string.microg_battery_message),
+            AppEvent.OpenMicrogBatterySettings,
+            AppEvent.DismissDialog
+        )
+    }
+
+    /** Open the most specific battery screen available for microG (HyperOS → stock → app info). */
+    private fun openMicrogBatterySettings() {
+        dismissDialog()
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        // HyperOS/MIUI per-app battery screen ("No restrictions") — HyperOS 3 removed the
+        // battery entry from the app details page, so the PowerKeeper activity is the only
+        // path that lands directly on the right switch.
+        val miui = runCatching {
+            context.startActivity(
+                Intent().setComponent(
+                    ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+                )
+                    .putExtra("package_name", MICROG_PACKAGE)
+                    .putExtra("package_label", stringProvider.getString(R.string.app_name))
+                    .addFlags(flags)
+            )
+            true
+        }.getOrDefault(false)
+        if (miui) return
+        // Standard "Allow ignoring battery optimizations?" dialog — stock Android.
+        val requested = runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$MICROG_PACKAGE")
+                ).addFlags(flags)
+            )
+            true
+        }.getOrDefault(false)
+        if (requested) return
+        // Last resort: the app details page (other OEMs still expose the battery entry).
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$MICROG_PACKAGE"))
+                    .addFlags(flags)
+            )
+        }
+    }
+
     /** Installed SAI fork version under any known application id, null when missing. */
     private fun installedSaiVersion(): String? {
         val pm = context.packageManager
@@ -1839,6 +1893,11 @@ statusForEntry(app, installedVersion)
         if (packageName in SAI_PACKAGES) {
             // The SAI plugin just changed on the device — refresh its Settings section.
             refreshSaiStatus()
+        }
+        if (packageName == MICROG_PACKAGE) {
+            // HyperOS 3 and other aggressive OEM skins put new installs under battery
+            // saver, which kills microG in the background and breaks ReVanced apps.
+            promptMicrogBatteryExemption()
         }
         val currentState = _state.value
         if (currentState is AppState.Success) {
@@ -2520,6 +2579,7 @@ statusForEntry(app, installedVersion)
             AppEvent.LoadApps -> "LoadApps"
             AppEvent.LoadSaiStatus -> "LoadSaiStatus"
             AppEvent.SaiCheckUpdate -> "SaiCheckUpdate"
+            AppEvent.OpenMicrogBatterySettings -> "OpenMicrogBatterySettings"
             AppEvent.RefreshApps -> "RefreshApps"
             AppEvent.LoadAppsFromCacheFirst -> "LoadAppsFromCacheFirst"
             AppEvent.BackgroundRefreshApps -> "BackgroundRefreshApps"
@@ -2559,7 +2619,6 @@ statusForEntry(app, installedVersion)
             is AppEvent.InstallationCompleted -> "InstallationCompleted ${event.packageName} success=${event.success}"
             is AppEvent.AutoInstallAllCompleted -> "AutoInstallAllCompleted success=${event.completedPackages.size} failed=${event.failedPackages.size}"
             AppEvent.ShowLogsDialog -> "ShowLogsDialog"
-            is AppEvent.SelectVendor -> "SelectVendor ${event.vendor}"
             is AppEvent.ToggleShowBeta -> "ToggleShowBeta ${event.enabled}"
             is AppEvent.ClearDownloadCache -> "ClearDownloadCache"
             is AppEvent.ToggleFavorite -> "ToggleFavorite ${event.packageName}"
@@ -2793,7 +2852,6 @@ statusForEntry(app, installedVersion)
         Log.d(TAG, "🔧 Saving config to preferences...")
         preferencesManager.saveAppConfig(config)
         isDebugLoggingEnabled = config.debugLogging
-        selectedVendor = config.vendor
         showBeta = config.showBeta
         favoriteSet = preferencesManager.getFavorites()
         Log.d(TAG, "🔧 Config saved to preferences successfully")
@@ -2945,7 +3003,6 @@ statusForEntry(app, installedVersion)
             AppConfig(ThemeMode.DARK, Language.VIETNAMESE)
         }
         isDebugLoggingEnabled = config.debugLogging
-        selectedVendor = config.vendor
         showBeta = config.showBeta
         favoriteSet = preferencesManager.getFavorites()
         

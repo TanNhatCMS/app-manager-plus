@@ -189,15 +189,6 @@ fun MainScreen(
                     isMicrogMissing = viewModel.isMicrogMissing(),
                     modifier = Modifier.padding(paddingValues)
                 )
-                
-                // Vendor selection on first launch
-                if (currentState.config.vendor == null) {
-                    VendorSelectionDialog(
-                        onSelectVendor = { vendor ->
-                            viewModel.handleEvent(AppEvent.SelectVendor(vendor))
-                        }
-                    )
-                }
 
                 // Handle dialogs
                 currentState.dialogState?.let { dialogState ->
@@ -268,15 +259,6 @@ fun MainScreen(
                     onRetry = { viewModel.handleEvent(AppEvent.RefreshApps) },
                     modifier = Modifier.padding(paddingValues)
                 )
-
-                // Vendor selection on first launch
-                if (currentState.config.vendor == null) {
-                    VendorSelectionDialog(
-                        onSelectVendor = { vendor ->
-                            viewModel.handleEvent(AppEvent.SelectVendor(vendor))
-                        }
-                    )
-                }
 
                 // Handle dialogs in error state too
                 currentState.dialogState?.let { dialogState ->
@@ -1038,61 +1020,6 @@ private fun SearchAndFilterBar(
 
 
 
-@Composable
-fun VendorSelectionDialog(
-    onSelectVendor: (String) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = { },
-        title = {
-            Text(
-                text = stringResource(R.string.vendor_select_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.vendor_select_description),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Button(
-                    onClick = { onSelectVendor("morphe") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Column(Modifier.padding(8.dp)) {
-                        Text("MorPhe", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Text(stringResource(R.string.vendor_morphe_desc), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                
-                Button(
-                    onClick = { onSelectVendor("revanced") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary
-                    )
-                ) {
-                    Column(Modifier.padding(8.dp)) {
-                        Text("ReVanced", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Text(stringResource(R.string.vendor_revanced_desc), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {}
-    )
-}
 /**
  * "Update all" banner above the search bar (upstream 15fe35e): one tap takes every available
  * update. On Android 12+ there are no per-app prompts — the installer dialog confirms each.

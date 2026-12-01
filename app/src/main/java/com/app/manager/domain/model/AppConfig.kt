@@ -9,7 +9,7 @@ data class AppConfig(
     val compactMode: Boolean = true, // Default to compact mode enabled
     val debugLogging: Boolean = true,
     val downloadPath: String = "",
-    val vendor: String? = null,       // "morphe" | "revanced" | null (chưa chọn)
+    val vendor: String? = null,       // legacy: chỉ còn "morphe"
     val showBeta: Boolean = false,    // hiển thị phiên bản thử nghiệm
     val showUpdatePrompt: Boolean = true,   // "N updates available" popup on launch
     val autoUpdateCheck: Boolean = true,    // daily background update notification

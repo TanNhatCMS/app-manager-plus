@@ -49,57 +49,6 @@
           "index": 2
         }
       ]
-    },
-    "revanced": {
-      "name": "ReVanced",
-      "iconUrl": "https://avatars.githubusercontent.com/u/101597779?s=48&v=4",
-      "apps": [
-        {
-          "category": "youtube",
-          "channel": "stable",
-          "packageName": "app.revanced.android.youtube",
-          "title": "YouTube ReVanced Ổn định",
-          "versionCode": 1557278144,
-          "versionName": "20.40.45",
-          "description": "YouTube ReVanced v20.40.45 (ReVanced Patches v6.1.0)",
-          "iconUrl": "https://avatars.githubusercontent.com/u/101597779?s=48&v=4",
-          "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/1.0.0/YouTube_ReVanced-v20.40.45-v6.1.0.apk",
-          "patchVersion": "6.1.0",
-          "updatedAt": "2026-10-20T00:00:00Z",
-          "requiresMicroG": true,
-          "index": 1
-        },
-        {
-          "category": "microg",
-          "channel": "stable",
-          "variant": "standard",
-          "variantLabel": "Thiết bị khác",
-          "packageName": "app.revanced.android.gms",
-          "title": "MicroG",
-          "versionCode": 250932004,
-          "versionName": "0.3.13.2.250932",
-          "description": "MicroG Services v0.3.13.2.250932 cho các thiết bị khác (ReVanced build)",
-          "iconUrl": "https://avatars.githubusercontent.com/u/101597779?s=48&v=4",
-          "downloadUrl": "https://github.com/ReVanced/GmsCore/releases/download/v0.3.13.2.250932/app.revanced.android.gms-250932004-signed.apk",
-          "requiresMicroG": false,
-          "index": 2
-        },
-        {
-          "category": "microg",
-          "channel": "stable",
-          "variant": "hw",
-          "variantLabel": "Huawei / Xiaomi",
-          "packageName": "app.revanced.android.gms",
-          "title": "MicroG",
-          "versionCode": 250932004,
-          "versionName": "0.3.13.2.250932",
-          "description": "MicroG Services v0.3.13.2.250932 cho thiết bị Huawei và Xiaomi (ReVanced build)",
-          "iconUrl": "https://avatars.githubusercontent.com/u/101597779?s=48&v=4",
-          "downloadUrl": "https://github.com/ReVanced/GmsCore/releases/download/v0.3.13.2.250932/app.revanced.android.gms-250932004-hw-signed.apk",
-          "requiresMicroG": false,
-          "index": 3
-        }
-      ]
     }
   }
 }

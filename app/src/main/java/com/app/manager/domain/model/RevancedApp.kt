@@ -17,7 +17,7 @@ data class RevancedApp(
     val index: Int, // Giữ lại index nếu cần sắp xếp (hoặc xóa nếu bạn muốn xóa nó)
     val status: AppStatus,
     val downloadProgress: Float = 0f,
-    val vendor: String? = null,       // "morphe" | "revanced" | null (manager/app chung)
+    val vendor: String? = null,       // "morphe" | null (manager/app chung)
     val channel: String? = null,      // "stable" | "beta"
     val variant: String? = null,      // microg variant: "standard" | "hw"
     val variantLabel: String? = null, // nhãn hiển thị cho variant

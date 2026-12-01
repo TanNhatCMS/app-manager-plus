@@ -211,10 +211,6 @@
     <string name="logs_saved">Log saved</string>
     <string name="logs_save_failed">Could not save the log</string>
     <string name="clear_search">Clear search</string>
-    <string name="vendor_select_title">Choose a vendor</string>
-    <string name="vendor_select_description">Pick which provider catalog to show:</string>
-    <string name="vendor_morphe_desc">YouTube Morphe + MicroG RE</string>
-    <string name="vendor_revanced_desc">YouTube ReVanced + MicroG</string>
     <string name="refresh">Refresh</string>
     <string name="installed_label">Installed</string>
     <string name="latest_label">Latest</string>
@@ -260,4 +256,6 @@
     <string name="sai_plugin_update">Update SAI</string>
     <string name="sai_plugin_downloading_title">Downloading SAI…</string>
     <string name="sai_plugin_check_failed">Could not check for SAI updates</string>
+    <string name="microg_battery_title">Disable battery saver for microG</string>
+    <string name="microg_battery_message">HyperOS 3 suspends microG in the background, which breaks YouTube ReVanced. Pick "No restrictions" on the microG battery screen that is about to open.</string>
 </resources>

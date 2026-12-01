@@ -211,10 +211,6 @@
     <string name="logs_saved">Đã lưu log</string>
     <string name="logs_save_failed">Không thể lưu log</string>
     <string name="clear_search">Xóa tìm kiếm</string>
-    <string name="vendor_select_title">Chọn nhà cung cấp</string>
-    <string name="vendor_select_description">Chọn danh sách nhà cung cấp để hiển thị:</string>
-    <string name="vendor_morphe_desc">YouTube Morphe + MicroG RE</string>
-    <string name="vendor_revanced_desc">YouTube ReVanced + MicroG</string>
     <string name="refresh">Làm mới</string>
     <string name="installed_label">Đã cài</string>
     <string name="latest_label">Mới nhất</string>
@@ -260,4 +256,6 @@
     <string name="sai_plugin_update">Cập nhật SAI</string>
     <string name="sai_plugin_downloading_title">Đang tải SAI…</string>
     <string name="sai_plugin_check_failed">Không kiểm tra được cập nhật SAI</string>
+    <string name="microg_battery_title">Tắt tiết kiệm pin cho microG</string>
+    <string name="microg_battery_message">HyperOS 3 tạm dừng microG khi chạy nền, làm YouTube ReVanced không hoạt động. Chọn "Không hạn chế" trong màn hình pin của microG sắp mở.</string>
 </resources>

@@ -232,7 +232,7 @@ class AppRepositoryImpl @Inject constructor(
     }
 
     private fun parseApps(root: JsonElement): List<RevancedApp> {
-        // --- V2 format: {"version": 2, "manager": {...}, "vendors": {"morphe": {...}, "revanced": {...}}} ---
+        // --- V2 format: {"version": 2, "manager": {...}, "vendors": {"morphe": {...}}} ---
         if (root is JsonObject && root["version"]?.let {
             (it as? JsonPrimitive)?.intOrNull
         } == 2 && root["vendors"] is JsonObject) {
