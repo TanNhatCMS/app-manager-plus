@@ -108,6 +108,13 @@ fun AppNavHost(
                 else -> null
             }
             if (config != null) {
+                // Refresh the SAI plugin status every time the Settings screen opens.
+                LaunchedEffect(Unit) { bloc.handleEvent(AppEvent.LoadSaiStatus) }
+                val saiStatus = when (val currentState = state) {
+                    is AppState.Success -> currentState.saiStatus
+                    is AppState.Error -> currentState.saiStatus
+                    else -> null
+                }
                 SettingsScreen(
                     currentConfig = config,
                     onSave = { newConfig ->
@@ -115,7 +122,10 @@ fun AppNavHost(
                         navController.popBackStack()
                     },
                     onCancel = { navController.popBackStack() },
-                    onClearCache = { bloc.handleEvent(AppEvent.ClearDownloadCache) }
+                    onClearCache = { bloc.handleEvent(AppEvent.ClearDownloadCache) },
+                    saiStatus = saiStatus,
+                    onSaiCheckUpdate = { bloc.handleEvent(AppEvent.SaiCheckUpdate) },
+                    onSaiInstallOrUpdate = { bloc.handleEvent(AppEvent.DownloadSaiInstaller) }
                 )
             }
         }

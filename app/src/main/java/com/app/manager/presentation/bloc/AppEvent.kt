@@ -28,6 +28,10 @@ sealed class AppEvent {
     data class ReinstallOver(val packageName: String, val entryKey: String? = null) : AppEvent()
     /** Fetch the latest SAI fork release and install it as the replacement installer. */
     data object DownloadSaiInstaller : AppEvent()
+    /** Refresh the installed SAI version shown in the Settings plugin section. */
+    data object LoadSaiStatus : AppEvent()
+    /** Query the fork's latest GitHub release for the Settings plugin section. */
+    data object SaiCheckUpdate : AppEvent()
     data class OpenApp(val packageName: String) : AppEvent()
     data class UpdateAppProgress(val packageName: String, val progress: Float) : AppEvent()
     data class UpdateAppStatus(val packageName: String, val status: AppStatus) : AppEvent()

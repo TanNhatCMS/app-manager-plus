@@ -31,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
@@ -55,6 +56,7 @@ import com.app.manager.R
 import com.app.manager.domain.model.AppConfig
 import com.app.manager.domain.model.Language
 import com.app.manager.domain.model.ThemeMode
+import com.app.manager.presentation.bloc.SaiStatus
 import com.app.manager.presentation.ui.components.SettingsSwitchRow
 import com.app.manager.presentation.ui.components.tvFocusBorder
 
@@ -71,6 +73,9 @@ fun SettingsScreen(
     onSave: (AppConfig) -> Unit,
     onCancel: () -> Unit,
     onClearCache: () -> Unit,
+    saiStatus: SaiStatus? = null,
+    onSaiCheckUpdate: () -> Unit = {},
+    onSaiInstallOrUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTheme by remember(currentConfig) { mutableStateOf(currentConfig.themeMode) }
@@ -212,6 +217,67 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
 
+                // SAI plugin section
+                SettingsSectionHeader(stringResource(R.string.sai_plugin_section))
+                saiStatus?.let { sai ->
+                    val statusText = when {
+                        sai.isDownloading -> stringResource(R.string.sai_plugin_downloading)
+                        sai.installedVersion != null && sai.latestVersion != null && sai.installedVersion != sai.latestVersion ->
+                            stringResource(R.string.sai_plugin_update_available, sai.latestVersion)
+                        sai.installedVersion != null -> stringResource(R.string.sai_plugin_status_installed, sai.installedVersion)
+                        else -> stringResource(R.string.sai_plugin_status_missing)
+                    }
+                    Text(
+                        text = stringResource(R.string.sai_plugin_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    if (sai.isDownloading) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            LinearProgressIndicator(
+                                progress = { sai.downloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "${(sai.downloadProgress.coerceIn(0f, 1f) * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onSaiCheckUpdate,
+                                modifier = Modifier.weight(1f).tvFocusBorder(shape = RoundedCornerShape(50))
+                            ) {
+                                Text(stringResource(R.string.sai_plugin_check_update))
+                            }
+                            val installLabel = if (sai.installedVersion != null)
+                                stringResource(R.string.sai_plugin_update)
+                            else
+                                stringResource(R.string.sai_plugin_install)
+                            Button(
+                                onClick = onSaiInstallOrUpdate,
+                                enabled = sai.latestVersion != null || sai.installedVersion == null,
+                                modifier = Modifier.weight(1f).tvFocusBorder(shape = RoundedCornerShape(50))
+                            ) {
+                                Text(installLabel)
+                            }
+                        }
+                    }
+                }
+
                 // Vendor & beta section
                 SettingsSectionHeader(stringResource(R.string.settings_section_beta))
                 SettingsSwitchRow(
@@ -327,6 +393,31 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    // Progress popup while the SAI plugin APK is being fetched — not dismissable on
+    // purpose: pressing Install/Update again mid-download would just restart it.
+    saiStatus?.let { sai ->
+        if (sai.isDownloading) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(stringResource(R.string.sai_plugin_downloading_title)) },
+                text = {
+                    Column {
+                        LinearProgressIndicator(
+                            progress = { sai.downloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "${(sai.downloadProgress.coerceIn(0f, 1f) * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                },
+                confirmButton = {}
+            )
+        }
     }
 }
 

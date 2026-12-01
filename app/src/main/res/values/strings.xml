@@ -249,4 +249,15 @@
     <string name="sai_not_installed_message">Download the latest SAI build from GitHub (tannhatcms/SAI) and install it as the replacement installer?</string>
     <string name="sai_download_started">Downloading SAI installer…</string>
     <string name="sai_download_failed">Could not download SAI: %1$s</string>
+    <string name="sai_plugin_section">SAI installer plugin</string>
+    <string name="sai_plugin_title">SAI (fork tannhatcms) — replacement installer</string>
+    <string name="sai_plugin_status_missing">Not installed</string>
+    <string name="sai_plugin_status_installed">Installed v%1$s</string>
+    <string name="sai_plugin_update_available">Update available: v%1$s</string>
+    <string name="sai_plugin_downloading">Downloading…</string>
+    <string name="sai_plugin_check_update">Check for updates</string>
+    <string name="sai_plugin_install">Install SAI</string>
+    <string name="sai_plugin_update">Update SAI</string>
+    <string name="sai_plugin_downloading_title">Downloading SAI…</string>
+    <string name="sai_plugin_check_failed">Could not check for SAI updates</string>
 </resources>

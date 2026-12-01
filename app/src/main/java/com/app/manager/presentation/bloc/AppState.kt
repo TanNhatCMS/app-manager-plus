@@ -17,7 +17,8 @@ sealed class AppState {
         val dialogState: DialogState? = null,
         val config: AppConfig = AppConfig(),
         val logs: List<AppLogEntry> = emptyList(),
-        val favorites: Set<String> = emptySet()
+        val favorites: Set<String> = emptySet(),
+        val saiStatus: SaiStatus = SaiStatus()
     ) : AppState() {
         /**
          * Returns filtered and sorted apps based on search query, active filter option,
@@ -55,9 +56,22 @@ sealed class AppState {
         val message: String, 
         val dialogState: DialogState? = null,
         val config: AppConfig = AppConfig(),
-        val logs: List<AppLogEntry> = emptyList()
+        val logs: List<AppLogEntry> = emptyList(),
+        val saiStatus: SaiStatus = SaiStatus()
     ) : AppState()
 }
+
+/**
+ * SAI fork plugin status for the Settings "Plugin SAI" section: what is installed on the
+ * device, what the fork's latest release is, and the live download progress when the
+ * plugin APK is being fetched.
+ */
+data class SaiStatus(
+    val installedVersion: String? = null,
+    val latestVersion: String? = null,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float = 0f
+)
 
 data class AppLogEntry(
     val timestamp: String,

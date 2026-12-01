@@ -249,4 +249,15 @@
     <string name="sai_not_installed_message">Tải SAI bản mới nhất từ GitHub (tannhatcms/SAI) về và cài làm trình cài thay thế?</string>
     <string name="sai_download_started">Đang tải trình cài SAI…</string>
     <string name="sai_download_failed">Không tải được SAI: %1$s</string>
+    <string name="sai_plugin_section">Plugin trình cài SAI</string>
+    <string name="sai_plugin_title">SAI (fork tannhatcms) — trình cài thay thế</string>
+    <string name="sai_plugin_status_missing">Chưa cài</string>
+    <string name="sai_plugin_status_installed">Đã cài v%1$s</string>
+    <string name="sai_plugin_update_available">Có bản mới: v%1$s</string>
+    <string name="sai_plugin_downloading">Đang tải…</string>
+    <string name="sai_plugin_check_update">Kiểm tra cập nhật</string>
+    <string name="sai_plugin_install">Cài đặt SAI</string>
+    <string name="sai_plugin_update">Cập nhật SAI</string>
+    <string name="sai_plugin_downloading_title">Đang tải SAI…</string>
+    <string name="sai_plugin_check_failed">Không kiểm tra được cập nhật SAI</string>
 </resources>

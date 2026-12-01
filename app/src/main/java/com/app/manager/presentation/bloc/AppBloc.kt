@@ -1,6 +1,7 @@
 package com.app.manager.presentation.bloc
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -53,6 +54,7 @@ import java.io.File
 import java.io.IOException
 import androidx.core.content.FileProvider
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import com.app.manager.core.di.NetworkModule.DownloadClient
@@ -195,6 +197,7 @@ class AppBloc @Inject constructor(
     init {
         Log.i(TAG, "AppBloc initialized")
         handleEvent(AppEvent.LoadConfiguration)
+        handleEvent(AppEvent.LoadSaiStatus)
         handleEvent(AppEvent.LoadAppsFromCacheFirst)  // Changed to load cache first
 
         // Sessions left over from a killed process would otherwise linger forever (and hold
@@ -759,6 +762,8 @@ class AppBloc @Inject constructor(
             is AppEvent.ReinstallApp -> reinstallApp(event.packageName)
             is AppEvent.ReinstallOver -> reinstallOver(event.packageName, event.entryKey)
             is AppEvent.DownloadSaiInstaller -> downloadSai()
+            is AppEvent.LoadSaiStatus -> refreshSaiStatus()
+            is AppEvent.SaiCheckUpdate -> checkSaiUpdate()
             is AppEvent.OpenApp -> openApp(event.packageName)
             is AppEvent.UpdateAppProgress -> updateAppProgress(event.packageName, event.progress)
             is AppEvent.UpdateAppStatus -> updateAppStatus(event.packageName, event.status)
@@ -1349,6 +1354,9 @@ class AppBloc @Inject constructor(
      * Handle download completion - auto-install immediately
      */
     private fun handleDownloadCompleted(downloadKey: String, packageName: String, filePath: String) {
+        if (downloadKey in SAI_PACKAGES) {
+            updateSaiStatus { it.copy(isDownloading = false, downloadProgress = 1f) }
+        }
         // Prevent duplicate handling of the same download completion
         if (completedDownloads.contains(downloadKey)) {
             Log.w(TAG, "Download completion already handled for: $downloadKey")
@@ -1379,6 +1387,9 @@ class AppBloc @Inject constructor(
      */
     private fun handleDownloadFailed(downloadKey: String, packageName: String, error: String) {
         Log.e(TAG, "Download failed: $downloadKey - $error")
+        if (downloadKey in SAI_PACKAGES) {
+            updateSaiStatus { it.copy(isDownloading = false) }
+        }
         activeDownloads.remove(downloadKey)
         val urlCleanup = activeDownloadUrls.remove(downloadKey)
         if (urlCleanup != null) maxProgressPerDownload.remove(urlCleanup)
@@ -1569,18 +1580,36 @@ class AppBloc @Inject constructor(
         val apkFile = File(apkFilePath)
         if (!apkFile.exists()) return false
         return runCatching {
+            // A distinct URI per hand-off keeps Android from short-circuiting a repeat
+            // install with START_TASK_TO_FRONT (same intent as SAI's existing task → the
+            // system just raises the task and never delivers the intent). Query params are
+            // ignored by FileProvider when resolving the file.
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+                .buildUpon()
+                .appendQueryParameter("r", System.currentTimeMillis().toString())
+                .build()
             var launched = false
             for (saiPackage in SAI_PACKAGES) {
+                // Intent-flag grants die with the receiving activity: SAI's VIEW proxy
+                // forwards the URI to its main activity and finishes, which revokes the
+                // grant before the installer reads the file. An app-level grant survives.
+                runCatching { context.grantUriPermission(saiPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    .onSuccess { Log.i(TAG, "Granted app-level read access on $uri to $saiPackage") }
+                    .onFailure { Log.e(TAG, "Could not grant read access on $uri to $saiPackage", it) }
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    clipData = ClipData.newRawUri("apk", uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                    )
                     setPackage(saiPackage)
                 }
                 if (runCatching { context.startActivity(intent) }.isSuccess) {
                     launched = true
                     break
                 }
+                runCatching { context.revokeUriPermission(saiPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
             launched
         }.onFailure { Log.e(TAG, "Could not hand the APK to SAI for $packageName", it) }
@@ -1602,12 +1631,70 @@ class AppBloc @Inject constructor(
         )
     }
 
+    /** Installed SAI fork version under any known application id, null when missing. */
+    private fun installedSaiVersion(): String? {
+        val pm = context.packageManager
+        for (pkg in SAI_PACKAGES) {
+            runCatching {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
+                return info.versionName
+            }
+        }
+        return null
+    }
+
+    private fun updateSaiStatus(transform: (SaiStatus) -> SaiStatus) {
+        val current = _state.value
+        when (current) {
+            is AppState.Success -> _state.value = current.copy(saiStatus = transform(current.saiStatus))
+            is AppState.Error -> _state.value = current.copy(saiStatus = transform(current.saiStatus))
+            else -> Unit
+        }
+    }
+
+    /** Refresh the installed version shown in the Settings plugin section (no network). */
+    private fun refreshSaiStatus() {
+        viewModelScope.launch {
+            val installed = withContext(Dispatchers.IO) { installedSaiVersion() }
+            updateSaiStatus { it.copy(installedVersion = installed) }
+        }
+    }
+
+    /** Query the fork's latest GitHub release so the Settings plugin section can offer an update. */
+    private fun checkSaiUpdate() {
+        viewModelScope.launch {
+            try {
+                val latest = withContext(Dispatchers.IO) {
+                    okHttpClient.newCall(Request.Builder().url(SAI_LATEST_RELEASE_API).build())
+                        .execute().use { response ->
+                            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                            val body = response.body?.string() ?: throw IOException("Empty response")
+                            val tag = Json.parseToJsonElement(body).jsonObject["tag_name"]
+                                ?.jsonPrimitive?.contentOrNull
+                                ?: throw IOException("Release has no tag")
+                            tag.removePrefix("v")
+                        }
+                }
+                updateSaiStatus { it.copy(latestVersion = latest) }
+            } catch (e: Exception) {
+                Log.e(TAG, "SAI update check failed", e)
+                showToast(stringProvider.getString(R.string.sai_plugin_check_failed))
+            }
+        }
+    }
+
     /**
      * Download the newest SAI fork release APK and auto-install it through our own session
      * flow — it must never recurse back into the SAI hand-off.
      */
     private fun downloadSai() {
         dismissDialog()
+        updateSaiStatus { it.copy(isDownloading = true, downloadProgress = 0f) }
         viewModelScope.launch {
             try {
                 val assetUrl = withContext(Dispatchers.IO) {
@@ -1637,6 +1724,7 @@ class AppBloc @Inject constructor(
                 downloadApp(SAI_PACKAGES.first(), assetUrl)
             } catch (e: Exception) {
                 Log.e(TAG, "SAI download failed", e)
+                updateSaiStatus { it.copy(isDownloading = false) }
                 showError(stringProvider.getString(R.string.sai_download_failed, e.message ?: "Unknown error"))
             }
         }
@@ -1748,6 +1836,10 @@ statusForEntry(app, installedVersion)
         }
         handledInstallSuccess[packageName] = installedVersion
         invalidateMicrogCache()
+        if (packageName in SAI_PACKAGES) {
+            // The SAI plugin just changed on the device — refresh its Settings section.
+            refreshSaiStatus()
+        }
         val currentState = _state.value
         if (currentState is AppState.Success) {
             val app = currentState.apps.find { it.packageName == packageName }
@@ -2362,6 +2454,10 @@ statusForEntry(app, installedVersion)
     ) {
         // Anti-jump: only update if progress increased (or is final 1.0)
         val effectiveUrl = downloadUrl ?: activeDownloadUrls[entryKey ?: packageName]
+        // The SAI plugin is not a catalog entry: its progress feeds the Settings popup.
+        if (packageName in SAI_PACKAGES) {
+            updateSaiStatus { it.copy(isDownloading = progress < 1f, downloadProgress = progress) }
+        }
         if (effectiveUrl != null) {
             val prevMax = maxProgressPerDownload.getOrDefault(effectiveUrl, -1f)
             if (progress <= prevMax && progress < 1f) return
@@ -2422,6 +2518,8 @@ statusForEntry(app, installedVersion)
     private fun logEvent(event: AppEvent) {
         val detail = when (event) {
             AppEvent.LoadApps -> "LoadApps"
+            AppEvent.LoadSaiStatus -> "LoadSaiStatus"
+            AppEvent.SaiCheckUpdate -> "SaiCheckUpdate"
             AppEvent.RefreshApps -> "RefreshApps"
             AppEvent.LoadAppsFromCacheFirst -> "LoadAppsFromCacheFirst"
             AppEvent.BackgroundRefreshApps -> "BackgroundRefreshApps"
