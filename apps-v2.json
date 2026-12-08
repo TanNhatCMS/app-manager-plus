@@ -29,7 +29,7 @@
           "iconUrl": "https://avatars.githubusercontent.com/u/246280111?s=48&v=4",
           "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/stable/YouTube_Morphe-v21.23.492-patches-2.5.0.apk",
           "patchVersion": "2.5.0",
-          "updatedAt": "2026-12-07T20:05:13Z",
+          "updatedAt": "2026-12-08T18:58:18Z",
           "requiresMicroG": true,
           "index": 1
         },
@@ -40,11 +40,11 @@
           "title": "YouTube Morphe Thử nghiệm",
           "versionCode": 2147483647,
           "versionName": "21.23.492",
-          "description": "YouTube Morphe v21.23.492 (Morphe Patches v2.6.0-dev.4)",
+          "description": "YouTube Morphe v21.23.492 (Morphe Patches v2.6.0-dev.6)",
           "iconUrl": "https://avatars.githubusercontent.com/u/246280111?s=48&v=4",
-          "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/dev/YouTube_Morphe_Dev-v21.23.492-patches-2.6.0-dev.4.apk",
-          "patchVersion": "2.6.0-dev.4",
-          "updatedAt": "2026-12-07T20:05:13Z",
+          "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/dev/YouTube_Morphe_Dev-v21.23.492-patches-2.6.0-dev.6.apk",
+          "patchVersion": "2.6.0-dev.6",
+          "updatedAt": "2026-12-08T18:58:18Z",
           "requiresMicroG": true,
           "index": 2
         }
