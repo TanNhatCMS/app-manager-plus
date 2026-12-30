@@ -268,4 +268,9 @@
     <string name="apk_no_icon">Không biểu tượng</string>
     <string name="apk_auto_selected">Tự chọn: %1$s</string>
     <string name="apk_auto_selected_label">APK đã chọn</string>
+    <string name="apk_release_changed">Bản phát hành đã thay đổi. Vui lòng tải lại APK hiện tại.</string>
+    <string name="apk_build_mismatch">APK sai phiên bản: cần %1$s, nhận được %2$s. Đã xoá APK trong bộ nhớ đệm.</string>
+    <string name="other_channel_hint">Đã cài phiên bản thuộc kênh khác</string>
+    <string name="switch_channel">Chuyển kênh</string>
+    <string name="cache_busy">Hãy đợi tải và cài đặt hoàn tất trước khi dọn cache.</string>
 </resources>

@@ -27,9 +27,10 @@ class InstallAppUseCase @Inject constructor(
     suspend operator fun invoke(
         packageName: String,
         apkFilePath: String,
-        requireUserAction: Boolean = false
+        requireUserAction: Boolean = false,
+        requestId: String? = null
     ): Result<Boolean> {
-        return appRepository.installApp(packageName, apkFilePath, requireUserAction)
+        return appRepository.installApp(packageName, apkFilePath, requireUserAction, requestId)
     }
 }
 

@@ -1,14 +1,23 @@
 package com.app.manager.data.manager
 
+import java.util.UUID
+
+/** Native callbacks belong to one request, not just a package that may already be installing again. */
 sealed class InstallationResult {
-    data class Success(val packageName: String) : InstallationResult()
+    abstract val packageName: String
+    abstract val requestId: String?
+    data class Success(override val packageName: String, override val requestId: String? = null) : InstallationResult()
     data class Failed(
-        val packageName: String,
+        override val packageName: String,
         val error: String,
         val statusCode: Int = -1,
-        /** True when this failure came from a silent (no user-action) attempt — see issue #63. */
-        val silentInstallRefused: Boolean = false
+        val silentInstallRefused: Boolean = false,
+        override val requestId: String? = null
     ) : InstallationResult()
+    data class PendingUserAction(override val packageName: String, override val requestId: String? = null) : InstallationResult()
+}
 
-    data class PendingUserAction(val packageName: String) : InstallationResult()
+data class NativeInstallRequest(val packageName: String, val id: String = UUID.randomUUID().toString()) {
+    fun accepts(result: InstallationResult): Boolean =
+        result.packageName == packageName && result.requestId == id
 }

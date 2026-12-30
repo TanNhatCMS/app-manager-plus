@@ -191,6 +191,10 @@ fun AppDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+            } else if (app.status == AppStatus.OTHER_CHANNEL) {
+                Text(text = stringResource(R.string.other_channel_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             app.downloadAbi?.let { abi ->
                 val name = when (abi) {
@@ -377,7 +381,7 @@ private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
                     )
                 }
             }
-            AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER -> {
+            AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER, AppStatus.OTHER_CHANNEL -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DetailActionButton(
                         text = stringResource(R.string.open),
@@ -402,7 +406,7 @@ private fun DetailActionButtons(app: RevancedApp, bloc: AppBloc) {
                 ) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.reinstall))
+                    Text(stringResource(if (app.status == AppStatus.OTHER_CHANNEL) R.string.switch_channel else R.string.reinstall))
                 }
             }
             AppStatus.DOWNLOADING -> {

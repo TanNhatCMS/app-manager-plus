@@ -62,7 +62,8 @@ interface AppRepository {
     suspend fun installApp(
         packageName: String,
         apkFilePath: String,
-        requireUserAction: Boolean = false
+        requireUserAction: Boolean = false,
+        requestId: String? = null
     ): Result<Boolean>
     
     /**

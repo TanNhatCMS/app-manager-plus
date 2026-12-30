@@ -98,7 +98,7 @@ class RevancedPackageInstaller @Inject constructor(
             when (status) {
                 PackageInstaller.STATUS_SUCCESS -> {
                     releaseInstallHold(sessionId)
-                    _installationResults.tryEmit(InstallationResult.Success(session.packageName))
+                    _installationResults.tryEmit(InstallationResult.Success(session.packageName, session.requestId))
                 }
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     // The system asks us to show the confirmation dialog; keep the session
@@ -107,7 +107,7 @@ class RevancedPackageInstaller @Inject constructor(
                     session.userActionShown = true
                     activeSessions[sessionId] = session
                     showConfirmationDialog(sessionId, session.packageName, intent)
-                    _installationResults.tryEmit(InstallationResult.PendingUserAction(session.packageName))
+                    _installationResults.tryEmit(InstallationResult.PendingUserAction(session.packageName, session.requestId))
                 }
                 else -> {
                     releaseInstallHold(sessionId)
@@ -129,7 +129,8 @@ class RevancedPackageInstaller @Inject constructor(
                             packageName = session.packageName,
                             error = message ?: "Install failed with status $status",
                             statusCode = status,
-                            silentInstallRefused = refusedSilent
+                            silentInstallRefused = refusedSilent,
+                            requestId = session.requestId
                         )
                     )
                 }
@@ -169,12 +170,13 @@ class RevancedPackageInstaller @Inject constructor(
     fun installPackage(
         packageName: String,
         apkFilePath: String,
-        requireUserAction: Boolean = false
+        requireUserAction: Boolean = false,
+        requestId: String? = null
     ): Boolean {
         val apkFile = File(apkFilePath)
         if (!apkFile.exists()) {
             _installationResults.tryEmit(
-                InstallationResult.Failed(packageName, "APK file does not exist: $apkFilePath")
+                InstallationResult.Failed(packageName, "APK file does not exist: $apkFilePath", requestId = requestId)
             )
             return false
         }
@@ -189,7 +191,7 @@ class RevancedPackageInstaller @Inject constructor(
                 if (inFlight || !abandonSystemSessionsFor(packageName)) {
                     Log.w(TAG, "Install session already open for $packageName — not opening a second one")
                     _installationResults.tryEmit(
-                        InstallationResult.Failed(packageName, "Another install session is already open")
+                        InstallationResult.Failed(packageName, "Another install session is already open", requestId = requestId)
                     )
                     return false
                 }
@@ -210,7 +212,8 @@ class RevancedPackageInstaller @Inject constructor(
                             InstallationResult.Failed(
                                 packageName,
                                 "INSTALL_FAILED_VERSION_DOWNGRADE: the new build is older than the installed one",
-                                PackageInstaller.STATUS_FAILURE_INVALID
+                                PackageInstaller.STATUS_FAILURE_INVALID,
+                                requestId = requestId
                             )
                         )
                         return false
@@ -225,7 +228,8 @@ class RevancedPackageInstaller @Inject constructor(
                             InstallationResult.Failed(
                                 packageName,
                                 "INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match the installed build",
-                                PackageInstaller.STATUS_FAILURE_CONFLICT
+                                PackageInstaller.STATUS_FAILURE_CONFLICT,
+                                requestId = requestId
                             )
                         )
                         return false
@@ -247,7 +251,8 @@ class RevancedPackageInstaller @Inject constructor(
                     InstallationResult.Failed(
                         packageName,
                         "INSTALL_FAILED_INSUFFICIENT_STORAGE: $stagingFree bytes free, need ~${apkBytes * 2 + MIN_SESSION_MARGIN_BYTES}",
-                        PackageInstaller.STATUS_FAILURE_STORAGE
+                        PackageInstaller.STATUS_FAILURE_STORAGE,
+                        requestId = requestId
                     )
                 )
                 return false
@@ -284,7 +289,7 @@ class RevancedPackageInstaller @Inject constructor(
                 }
             }
             val sessionId = packageInstaller.createSession(params)
-            activeSessions[sessionId] = SessionInfo(packageName, silent)
+            activeSessions[sessionId] = SessionInfo(packageName, silent, requestId)
             startInstallHold(sessionId, packageName)
 
             try {
@@ -332,7 +337,8 @@ class RevancedPackageInstaller @Inject constructor(
                         InstallationResult.Failed(
                             packageName,
                             "Installation cancelled by user",
-                            PackageInstaller.STATUS_FAILURE_ABORTED
+                            PackageInstaller.STATUS_FAILURE_ABORTED,
+                            requestId = requestId
                         )
                     )
                     return false
@@ -344,7 +350,8 @@ class RevancedPackageInstaller @Inject constructor(
             _installationResults.tryEmit(
                 InstallationResult.Failed(
                     packageName,
-                    error.message ?: "Failed to start install session"
+                    error.message ?: "Failed to start install session",
+                    requestId = requestId
                 )
             )
             false
@@ -431,14 +438,15 @@ class RevancedPackageInstaller @Inject constructor(
             }.getOrDefault(false)
             if (!ended) return@launch
             delay(SESSION_GONE_GRACE)
-            if (activeSessions.remove(sessionId) != null) {
+            val endedSession = activeSessions.remove(sessionId)
+            if (endedSession != null) {
                 Log.w(TAG, "Session $sessionId ($packageName) ended without a status broadcast")
                 releaseInstallHold(sessionId)
                 _installationResults.tryEmit(
                     InstallationResult.Failed(
                         packageName,
                         "Install session ended without a status",
-                        PackageInstaller.STATUS_FAILURE_ABORTED
+                        PackageInstaller.STATUS_FAILURE_ABORTED, requestId = endedSession.requestId
                     )
                 )
             }
@@ -542,7 +550,7 @@ class RevancedPackageInstaller @Inject constructor(
             // other, and a session waiting on it must not look like an install that stalled.
             pendingConfirmation = {
                 runCatching { manager.cancel(NOTIFICATION_ID_OFFSET + sessionId) }
-                runCatching { context.startActivity(confirmIntent) }
+                if (activeSessions.containsKey(sessionId)) runCatching { context.startActivity(confirmIntent) }
             }
         }.onFailure { Log.e(TAG, "Could not post install confirmation notification", it) }
     }
@@ -550,7 +558,7 @@ class RevancedPackageInstaller @Inject constructor(
     private fun isAppInForeground(): Boolean =
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-    private data class SessionInfo(val packageName: String, val silent: Boolean) {
+    private data class SessionInfo(val packageName: String, val silent: Boolean, val requestId: String?) {
         /** True once the system asked for (or was given) a user action on this session. */
         var userActionShown = !silent
     }

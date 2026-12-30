@@ -18,13 +18,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.app.manager.R
-import com.app.manager.core.common.VersionComparator
+import com.app.manager.core.common.UpdateCandidates
 import com.app.manager.data.local.preferences.PreferencesManager
-import com.app.manager.domain.model.AppStatus
-import com.app.manager.domain.repository.AppRepository
+import com.app.manager.domain.usecase.GetAppsUseCase
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -37,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class UpdateCheckWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
-    private val appRepository: AppRepository,
+    private val getAppsUseCase: GetAppsUseCase,
     private val preferencesManager: PreferencesManager
 ) : CoroutineWorker(appContext, params) {
 
@@ -46,14 +44,7 @@ class UpdateCheckWorker @AssistedInject constructor(
         if (!config.autoUpdateCheck) return Result.success()
 
         return runCatching {
-            val result = appRepository.getApps(forceRefresh = true).first()
-            val apps = (result as? com.app.manager.core.common.Result.Success)?.data
-                ?: return Result.success()
-
-            val updatable = apps.filter { app ->
-                val installed = app.currentVersion ?: return@filter false
-                VersionComparator.compare(installed, app.latestVersionName) < 0
-            }
+            val updatable = UpdateCandidates.from(getAppsUseCase(forceRefresh = true), config.showBeta)
             if (updatable.isEmpty()) return Result.success()
 
             // Include the patch version in the signature so a newer patch of an already
@@ -62,7 +53,7 @@ class UpdateCheckWorker @AssistedInject constructor(
             val signature = updatable
                 .sortedBy { it.packageName }
                 .joinToString("|") { app ->
-                    "${app.packageName}@${app.latestVersionName}+${app.patchVersion.orEmpty()}"
+                    "${app.entryKey}@${app.latestVersionName}+${app.patchVersion.orEmpty()}"
                 }
             if (signature == preferencesManager.getLastNotifiedUpdateSignature()) {
                 return Result.success()

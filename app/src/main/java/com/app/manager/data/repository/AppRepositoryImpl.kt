@@ -100,6 +100,11 @@ class AppRepositoryImpl @Inject constructor(
             oldApp.latestVersionCode != newApp.latestVersionCode ||
                 oldApp.latestVersionName != newApp.latestVersionName ||
                 oldApp.downloadUrl != newApp.downloadUrl ||
+                oldApp.patchVersion != newApp.patchVersion ||
+                oldApp.updatedAt != newApp.updatedAt ||
+                oldApp.downloadAbi != newApp.downloadAbi ||
+                oldApp.downloadSizeBytes != newApp.downloadSizeBytes ||
+                oldApp.githubAssetNoicon != newApp.githubAssetNoicon ||
                 oldApp.iconUrl != newApp.iconUrl
         }
     }
@@ -116,9 +121,10 @@ class AppRepositoryImpl @Inject constructor(
     override suspend fun installApp(
         packageName: String,
         apkFilePath: String,
-        requireUserAction: Boolean
+        requireUserAction: Boolean,
+        requestId: String?
     ): Result<Boolean> {
-        return runCatching { packageInstaller.installPackage(packageName, apkFilePath, requireUserAction) }
+        return runCatching { packageInstaller.installPackage(packageName, apkFilePath, requireUserAction, requestId) }
             .fold(
                 onSuccess = { Result.Success(it) },
                 onFailure = { Result.Error(it) }
@@ -434,7 +440,7 @@ class AppRepositoryImpl @Inject constructor(
             RAW_BASE_URL + endpoint.trimStart('/')
         }
 
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder().url(url).header("Cache-Control", "no-cache").get().build()
         apiOkHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("HTTP ${response.code} for $url")
