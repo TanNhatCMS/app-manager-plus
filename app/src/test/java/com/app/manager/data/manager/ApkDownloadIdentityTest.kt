@@ -76,4 +76,18 @@ class ApkDownloadIdentityTest {
         assertTrue(ApkBuildKey.versionMatches("2.0.3 (41-d04e542)", "2.0.3.41-d04e542"))
         assertFalse(ApkBuildKey.versionMatches(null, "3.6.36"))
     }
+
+    @Test fun consumedApkCannotBeRecoveredEvenIfSourceMarkerRemains() {
+        val root = kotlin.io.path.createTempDirectory("version-cache").toFile()
+        try {
+            val build = ApkBuildKey("app#beta#2", "https://example.test/beta.apk", "8.0.2-dev.11")
+            val file = build.apk(root)
+            file.parentFile.mkdirs()
+            file.writeBytes(byteArrayOf(1))
+            ApkDownloadIdentity.sourceFile(file).writeText(build.url)
+            assertTrue(build.matches(file, root))
+            file.delete()
+            assertFalse(build.matches(file, root))
+        } finally { root.deleteRecursively() }
+    }
 }

@@ -42,6 +42,13 @@ class SimpleDownloadManager @Inject constructor(
 
     fun getActiveDownloads(): Map<String, AppDownload> = activeDownloads.toMap()
 
+    /** Remove only this consumed completion, never a newer transfer under the same entry key. */
+    fun acknowledgeCompleted(downloadKey: String, filePath: String) {
+        activeDownloads[downloadKey]?.takeIf { it.isComplete && it.filePath == filePath }?.let {
+            activeDownloads.remove(downloadKey, it)
+        }
+    }
+
     fun cancelDownload(downloadKey: String) {
         synchronized(activeCalls) {
             activeGenerations.remove(downloadKey)

@@ -121,9 +121,10 @@ class AppRepositoryImpl @Inject constructor(
     override suspend fun installApp(
         packageName: String,
         apkFilePath: String,
-        requireUserAction: Boolean
+        requireUserAction: Boolean,
+        requestId: String?
     ): Result<Boolean> {
-        return runCatching { packageInstaller.installPackage(packageName, apkFilePath, requireUserAction) }
+        return runCatching { packageInstaller.installPackage(packageName, apkFilePath, requireUserAction, requestId) }
             .fold(
                 onSuccess = { Result.Success(it) },
                 onFailure = { Result.Error(it) }

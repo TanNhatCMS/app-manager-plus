@@ -32,6 +32,7 @@ import com.app.manager.data.manager.DownloadService
 import com.app.manager.data.manager.SimpleDownloadManager
 import com.app.manager.data.manager.RevancedPackageInstaller
 import com.app.manager.data.manager.InstallationResult
+import com.app.manager.data.manager.NativeInstallRequest
 import com.app.manager.data.manager.PackageChangedReceiver
 import com.app.manager.data.manager.PackageEvent
 import com.app.manager.data.repository.DownloadStateRepository
@@ -132,6 +133,7 @@ class AppBloc @Inject constructor(
     private val installationQueue = com.app.manager.core.common.SequentialInstallQueue<PendingInstallation>()
     private val activeInstallation get() = installationQueue.active
     private var activeInstallBaseline: Long? = null
+    private var activeNativeRequest: NativeInstallRequest? = null
     
     // Track if app was backgrounded to determine auto-install behavior
     private var wasAppBackgrounded = false
@@ -281,6 +283,8 @@ class AppBloc @Inject constructor(
     private fun setupPackageInstallerListener() {
         packageInstaller.installationResults
             .onEach { result ->
+                val request = activeNativeRequest?.takeIf { it.accepts(result) } ?: return@onEach
+                if (activeInstallation?.packageName != result.packageName) return@onEach
                 when (result) {
                     is InstallationResult.Success -> {
                         Log.i(TAG, "✅ Installation successful: ${result.packageName}")
@@ -307,6 +311,7 @@ class AppBloc @Inject constructor(
                             silentInstallRetried.add(result.packageName)
                         ) {
                             Log.i(TAG, "ROM refused silent install of ${result.packageName} — retrying with system confirmation")
+                            activeNativeRequest = null
                             installAppDirect(result.packageName, pendingPath, requireUserAction = true)
                             return@onEach  // stay in the same queue turn
                         }
@@ -322,6 +327,7 @@ class AppBloc @Inject constructor(
                         if (sessionDied &&
                             installViaSystemIntent(result.packageName, pendingPath)
                         ) {
+                            activeNativeRequest = null
                             Log.i(TAG, "🧯 Session died for ${result.packageName} — fell back to the system installer")
                             showToast(stringProvider.getString(R.string.installation_pending_user_action))
                             return@onEach
@@ -358,7 +364,7 @@ class AppBloc @Inject constructor(
                             // 🔥 ONLY process timeout if app is currently in foreground
                             if (!wasAppBackgrounded) {
                                 // Check if this specific installation is still pending
-                                val stillPending = activeInstallation === attempt && !reconcileActiveInstallation()
+                                val stillPending = activeInstallation === attempt && activeNativeRequest === request && !reconcileActiveInstallation()
                                 if (stillPending) {
                                     Log.w(TAG, "⏰ Installation timeout for: ${result.packageName}, assuming user cancelled")
                                     handleInstallationAborted(result.packageName, "User cancelled or timeout")
@@ -498,127 +504,75 @@ class AppBloc @Inject constructor(
      * Enhanced to force-check download service status and handle missed broadcasts
      */
     private fun checkPendingDownloadsOnForeground() {
-        Log.i(TAG, "🔍 === CHECKING PENDING DOWNLOADS ON FOREGROUND ===")
-        
         viewModelScope.launch {
             try {
-                // Debug auto-install preference first
-                val isAutoInstallEnabled = preferencesManager.isAutoInstallEnabled()
-                Log.i(TAG, "🔧 Auto-install enabled: $isAutoInstallEnabled")
-                
-                // 🔥 NEW: Force check download service progress to catch missed broadcasts
-                Log.i(TAG, "🔍 Force checking download service status...")
+                reconcileActiveInstallation()
                 checkDownloadServiceProgress()
-                
-                // Small delay to let service updates process
-                delay(1000)
-                
-                val completedDownloads = downloadStateRepository.getCompletedDownloads()
-                val activeDownloads = downloadStateRepository.getActiveDownloads()
-                
-                Log.i(TAG, "📊 Found ${completedDownloads.size} completed downloads, ${activeDownloads.size} active downloads")
-                
-                // Debug completed downloads details
-                completedDownloads.forEachIndexed { index, download ->
-                    Log.i(TAG, "📦 Completed download [$index]: ${download.packageName}")
-                    Log.i(TAG, "    📂 File path: ${download.filePath}")
-                    Log.i(TAG, "    📅 Created: ${download.createdAt}")
-                    Log.i(TAG, "    📅 Updated: ${download.updatedAt}")
-                    
-                    // Check if file exists
-                    val fileExists = download.filePath?.let { java.io.File(it).exists() } ?: false
-                    Log.i(TAG, "    📁 File exists: $fileExists")
-                }
-                
-                // 🔥 Process completed downloads immediately
-                if (completedDownloads.isNotEmpty()) {
-                    Log.i(TAG, "🚀 Processing ${completedDownloads.size} completed downloads immediately")
-                    
-                    completedDownloads.forEach { download ->
-                        Log.i(TAG, "⚡ Triggering installation for completed download: ${download.packageName}")
-                        
-                        // Trigger installation immediately
-                        queueInstallation(download.packageName, download.filePath!!, download.appName)
+                // Old database rows are not evidence of a runnable APK. Never recreate an install
+                // from a missing file, partial transfer, or catalog entry that has moved on.
+                val records = (downloadStateRepository.getCompletedDownloads() +
+                    downloadStateRepository.getActiveDownloads()).distinctBy { it.packageName }
+                records.forEach { download ->
+                    if (installationQueue.any { it.packageName == download.packageName } ||
+                        activeBuildKeys.keys.any { key -> key == download.packageName || key.startsWith(download.packageName + "#") }) {
+                        return@forEach
                     }
-                } else {
-                    Log.i(TAG, "📭 No completed downloads found")
-                }
-                
-                // Handle active downloads that might have been interrupted or need status update
-                activeDownloads.forEach { download ->
-                    Log.w(TAG, "🔄 Found active download, checking status: ${download.packageName}")
-                    
-                    // Check if file actually exists and is complete
-                    val filePath = download.filePath
-                    if (filePath != null && java.io.File(filePath).exists()) {
-                        Log.i(TAG, "📦 Active download appears complete, marking as completed: ${download.packageName}")
-                        // Mark as completed and trigger installation
-                        downloadStateRepository.markDownloadCompleted(download.packageName, filePath)
-                        queueInstallation(download.packageName, filePath, download.appName)
+                    val file = download.filePath?.let(::File)
+                    val app = file?.let { candidate -> catalogAppsForPackage(download.packageName).firstOrNull {
+                        ApkBuildKey.from(it).matches(candidate, downloadCacheRoot())
+                    } }
+                    downloadStateRepository.removeDownloadState(download.packageName)
+                    if (app == null || file == null) {
+                        Log.d(TAG, "Discarding stale persisted download for ${download.packageName}")
+                        return@forEach
+                    }
+                    if (isRecoveredBuildAlreadyInstalled(app)) {
+                        clearInternalApk(file.path)
+                        updateSingleAppStatus(download.packageName)
                     } else {
-                        Log.w(TAG, "❌ Active download file missing or incomplete, cleaning up: ${download.packageName}")
-                        // Reset UI state - user can retry if needed
-                        updateAppStatus(download.packageName, AppStatus.UPDATE_AVAILABLE)
-                        // Clean up the interrupted download state
-                        downloadStateRepository.removeDownloadState(download.packageName)
+                        handleDownloadCompleted(app.entryKey, app.packageName, file.absolutePath)
                     }
                 }
-                
-                // Clean up old failed downloads
                 downloadStateRepository.cleanupOldFailedDownloads()
-                
             } catch (e: Exception) {
-                Log.e(TAG, "❌ Error checking pending downloads", e)
+                Log.e(TAG, "Error checking pending downloads", e)
             }
         }
     }
-    
-    /**
-     * Force check download service progress to catch missed broadcasts
-     */
-    private fun checkDownloadServiceProgress() {
-        try {
-            Log.i(TAG, "🔍 Checking SimpleDownloadManager for active downloads...")
-            
-            // Get current download progress from SimpleDownloadManager
-            val activeDownloads = simpleDownloadManager.getActiveDownloads()
-            
-            Log.i(TAG, "📊 SimpleDownloadManager reports ${activeDownloads.size} active downloads")
-            
-            activeDownloads.forEach { (key, download) ->
-                Log.i(TAG, "📥 Active download: $key - Progress: ${download.progress}% - Complete: ${download.isComplete}")
-                
-                if (download.isComplete && download.filePath != null) {
-                    Log.i(TAG, "🎉 Found completed download that may have missed broadcast: $key")
 
-                    // Skip if the app is already installed or mid-install — this prevents a
-                    // re-install when the user returns to the foreground within the 5-second
-                    // window that SimpleDownloadManager keeps completed entries.
-                    val currentStatus = (_state.value as? AppState.Success)
-                        ?.apps?.find { it.packageName == download.packageName }?.status
-                    if (currentStatus == AppStatus.UP_TO_DATE ||
-                        currentStatus == AppStatus.INSTALLING ||
-                        installationQueue.any { it.packageName == download.packageName }) {
-                        Log.i(TAG, "⏭️ Skipping already handled/installing package: $key (status=$currentStatus)")
-                    } else {
-                        // Trigger download completion handling
-                        handleDownloadCompleted(key, download.packageName, download.filePath!!)
-                    }
-                } else if (!download.isComplete) {
-                    Log.i(TAG, "🔄 Download still in progress: $key (${download.progress}%)")
+    /** Only suppress automatic recovery; explicit Reinstall/Switch channel still works. */
+    private suspend fun isRecoveredBuildAlreadyInstalled(app: RevancedApp): Boolean {
+        val actual = useCases.getAppsUseCase.determineAppStatus(app)
+        return ApkBuildKey.versionMatches(actual.currentVersion, app.latestVersionName) &&
+            (app.patchVersion == null || ApkBuildKey.versionMatches(actual.installedPatchVersion, app.patchVersion)) &&
+            !AppChannels.isOtherChannel(actual, actual.installedChannel)
+    }
 
-                    // Update UI progress — the map key is the catalog entry identity, so only
-                    // the downloading card picks it up (stable/dev share the packageName).
-                    updateAppProgress(download.packageName, download.progress, entryKey = key)
-                    updateAppStatus(download.packageName, AppStatus.DOWNLOADING, entryKey = key)
+    private suspend fun checkDownloadServiceProgress() {
+        simpleDownloadManager.getActiveDownloads().forEach { (key, download) ->
+            val path = download.filePath
+            val app = catalogApp(download.packageName, key)
+            if (download.isComplete && path != null) {
+                // An in-flight download is handled by its own collector, or this recovery if the
+                // broadcast was missed. A consumed/missing file is retired silently.
+                if (!File(path).isFile || completedDownloads.contains(key) ||
+                    installationQueue.any { it.packageName == download.packageName }) {
+                    simpleDownloadManager.acknowledgeCompleted(key, path)
+                    return@forEach
                 }
+                if (activeBuildKeys[key] == null && app != null && isRecoveredBuildAlreadyInstalled(app)) {
+                    simpleDownloadManager.acknowledgeCompleted(key, path)
+                    clearInternalApk(path)
+                    return@forEach
+                }
+                handleDownloadCompleted(key, download.packageName, path)
+            } else if (!download.isComplete && activeBuildKeys.containsKey(key)) {
+                updateAppProgress(download.packageName, download.progress, entryKey = key)
+                updateAppStatus(download.packageName, AppStatus.DOWNLOADING, entryKey = key)
             }
-            
-        } catch (e: Exception) {
-            Log.w(TAG, "⚠️ Error checking download service progress", e)
         }
     }
-    
+
     /**
      * Clean up resources when ViewModel is destroyed
      */
@@ -1398,6 +1352,11 @@ class AppBloc @Inject constructor(
      * Handle download completion - auto-install immediately
      */
     private fun handleDownloadCompleted(downloadKey: String, packageName: String, filePath: String) {
+        simpleDownloadManager.acknowledgeCompleted(downloadKey, filePath)
+        if (!File(filePath).isFile) {
+            Log.d(TAG, "Ignoring already consumed or missing APK: $downloadKey")
+            return
+        }
         if (downloadKey in SAI_PACKAGES) {
             updateSaiStatus { it.copy(isDownloading = false, downloadProgress = 1f) }
         }
@@ -1619,8 +1578,10 @@ class AppBloc @Inject constructor(
                 }
 
                 if (activeInstallation !== attempt) return@launch
-                val result = useCases.installAppUseCase(packageName, apkFilePath, requireUserAction)
-                if (activeInstallation !== attempt) return@launch
+                val nativeRequest = NativeInstallRequest(packageName)
+                activeNativeRequest = nativeRequest
+                val result = useCases.installAppUseCase(packageName, apkFilePath, requireUserAction, nativeRequest.id)
+                if (activeInstallation !== attempt || activeNativeRequest !== nativeRequest) return@launch
                 when (result) {
                     is Result.Success -> {
                         if (result.data) {
@@ -1629,13 +1590,23 @@ class AppBloc @Inject constructor(
                             // PackageInstaller will handle the rest via BroadcastReceiver
                         } else {
                             Log.w(TAG, "⚠️ Installation failed to start: $packageName")
-                            handleInstallationFailedWithRetry(packageName, stringProvider.getString(R.string.installation_failed_start))
+                            // installPackage emits a classified Failed result before returning false.
+                            // Allow that callback to settle first; a generic start failure can never
+                            // justify uninstalling an otherwise working app.
+                            delay(500)
+                            if (activeInstallation !== attempt || activeNativeRequest !== nativeRequest ||
+                                reconcileActiveInstallation()) return@launch
+                            handleInstallationFailureClassified(packageName,
+                                stringProvider.getString(R.string.installation_failed_start),
+                                com.app.manager.domain.model.InstallFailureReason.UNKNOWN)
                             finishInstallation(attempt)
                         }
                     }
                     is Result.Error -> {
                         Log.e(TAG, "❌ Installation error: $packageName", result.exception)
-                        handleInstallationFailedWithRetry(packageName, result.message)
+                        if (reconcileActiveInstallation()) return@launch
+                        handleInstallationFailureClassified(packageName, result.message,
+                            com.app.manager.domain.model.InstallFailureReason.UNKNOWN)
                         finishInstallation(attempt)
                     }
                     is Result.Loading -> {
@@ -1645,7 +1616,9 @@ class AppBloc @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "💥 Installation exception: $packageName", e)
                 if (activeInstallation !== attempt) return@launch
-                handleInstallationFailedWithRetry(packageName, e.message ?: "Installation failed")
+                if (reconcileActiveInstallation()) return@launch
+                handleInstallationFailureClassified(packageName, e.message ?: "Installation failed",
+                    com.app.manager.domain.model.InstallFailureReason.UNKNOWN)
                 finishInstallation(attempt)
             }
         }
@@ -2037,8 +2010,9 @@ statusForEntry(app, installedVersion)
             clearInternalApk(attempt.filePath)
             preferencesManager.removeKey("pending_install_${packageName}")
             installationRetries.remove(packageName)
-            completedDownloads.remove(packageName)
-            attempt.entryKey?.let { completedDownloads.remove(it) }
+            // Keep the consumed entry marked until a new explicit download begins. A late
+            // foreground recovery must not start another install of the same APK.
+            simpleDownloadManager.acknowledgeCompleted(attempt.entryKey ?: packageName, attempt.filePath)
             viewModelScope.launch {
                 runCatching { downloadStateRepository.removeDownloadState(packageName) }
             }
@@ -2104,28 +2078,9 @@ statusForEntry(app, installedVersion)
      * Handle installation completion
      */
     private fun handleInstallationCompleted(packageName: String, success: Boolean) {
-        if (success) {
-            updateAppStatus(packageName, AppStatus.UP_TO_DATE)
-            showToast(stringProvider.getString(R.string.installation_completed))
-            installationRetries.remove(packageName)
-            
-            // Clear pending install state  
-            preferencesManager.removeKey("pending_install_${packageName}")
-        } else {
-            val currentState = _state.value
-            if (currentState is AppState.Success) {
-                val app = currentState.apps.find { it.packageName == packageName }
-                app?.let {
-                    val apkFilePath = getDownloadPath(packageName) ?: preferencesManager.getPendingInstallPath(packageName)
-                    if (apkFilePath != null) {
-                        handleInstallationFailed(packageName, apkFilePath, stringProvider.getString(R.string.installation_failed_start))
-                    } else {
-                        updateAppStatus(packageName, AppStatus.NOT_INSTALLED)
-                        showError(stringProvider.getString(R.string.installation_failed_apk_not_found))
-                    }
-                }
-            }
-        }
+        // Legacy uncorrelated callbacks cannot prove that the active attempt failed or succeeded.
+        // The PackageManager and request-scoped native events settle it.
+        if (activeInstallation?.packageName == packageName) reconcileActiveInstallation()
     }
 
     /**
@@ -3157,6 +3112,7 @@ statusForEntry(app, installedVersion)
      */
     private fun finishInstallation(attempt: PendingInstallation) {
         if (!installationQueue.finish(attempt)) return
+        activeNativeRequest = null
         activeInstallBaseline = null
         triggerNextInstallation()
     }
@@ -3177,6 +3133,7 @@ statusForEntry(app, installedVersion)
     private fun clearInstallationQueue() {
         Log.i(TAG, "🗑️ Clearing installation queue (${installationQueue.size} items)")
         installationQueue.clear()
+        activeNativeRequest = null
         activeInstallBaseline = null
     }
     
@@ -3198,47 +3155,19 @@ statusForEntry(app, installedVersion)
         
         viewModelScope.launch {
             try {
-                // Update UI states for failed downloads first
-                failedPackages.forEach { packageName ->
-                    updateAppStatus(packageName, AppStatus.UPDATE_AVAILABLE)
-                }
-                
-                // Queue all completed downloads for installation.
-                // Skip packages that were already handled by an individual ACTION_DOWNLOAD_COMPLETE
-                // broadcast (their individual handler ran first and may have already installed the
-                // app before this ALL_COMPLETE broadcast fires).
-                val successState = _state.value as? AppState.Success
-                completedPackages.zip(completedNames).zip(completedPaths).forEach { (namePackage, path) ->
-                    val (packageName, appName) = namePackage
-                    val currentStatus = successState?.apps?.find { it.packageName == packageName }?.status
-                    if (currentStatus == AppStatus.UP_TO_DATE) {
-                        Log.w(TAG, "⏭️ Skipping re-queue for already installed package: $packageName")
+                completedPackages.zip(completedPaths).forEach { (packageName, path) ->
+                    if (installationQueue.any { it.packageName == packageName } || !File(path).isFile) return@forEach
+                    val expected = catalogAppsForPackage(packageName).firstOrNull {
+                        ApkBuildKey.from(it).matches(File(path), downloadCacheRoot())
+                    } ?: return@forEach
+                    if (completedDownloads.contains(expected.entryKey)) return@forEach
+                    if (activeBuildKeys[expected.entryKey] == null && isRecoveredBuildAlreadyInstalled(expected)) {
+                        clearInternalApk(path)
                         return@forEach
                     }
-                    if (currentStatus == AppStatus.INSTALLING ||
-                        installationQueue.any { it.packageName == packageName }) {
-                        Log.w(TAG, "⏭️ Skipping re-queue for already-installing package: $packageName")
-                        return@forEach
-                    }
-                    Log.i(TAG, "📋 Queueing for installation: $appName ($packageName)")
-                    queueInstallation(packageName, path, appName)
+                    handleDownloadCompleted(expected.entryKey, packageName, path)
                 }
-                
-                // Show summary toast
-                if (completedPackages.isNotEmpty()) {
-                    val message = if (completedPackages.size == 1) {
-                        "Installing ${completedNames[0]}..."
-                    } else {
-                        "Installing ${completedPackages.size} apps..."
-                    }
-                    showToast(message)
-                }
-                
-                // Show failed downloads toast if any
-                if (failedPackages.isNotEmpty()) {
-                    showToast("${failedPackages.size} downloads failed")
-                }
-                
+
             } catch (e: Exception) {
                 Log.e(TAG, "Error auto-installing completed downloads", e)
                 showError("Failed to auto-install apps: ${e.message}")
