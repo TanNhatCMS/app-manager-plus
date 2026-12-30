@@ -35,6 +35,7 @@ import com.app.manager.data.repository.DownloadStateRepository
 import com.app.manager.domain.model.AppConfig
 import com.app.manager.domain.model.AppStatus
 import com.app.manager.domain.model.Language
+import com.app.manager.domain.model.MicrogPackages
 import com.app.manager.domain.model.RevancedApp
 import com.app.manager.domain.model.ThemeMode
 import com.app.manager.domain.usecase.AppManagementUseCases
@@ -105,9 +106,6 @@ class AppBloc @Inject constructor(
         private const val SAI_LATEST_RELEASE_API = "https://api.github.com/repos/tannhatcms/SAI/releases/latest"
         private const val MAX_LOG_ENTRIES = 500
 
-        /** The package every MicroG build installs as — catalog entries flagged `requiresMicroG`
-         *  need *a* build of it (MicroG RE and the ReVanced GmsCore both use this package). */
-        const val MICROG_PACKAGE = "app.revanced.android.gms"
     }
 
     private val _state = MutableStateFlow<AppState>(AppState.Loading)
@@ -756,7 +754,7 @@ class AppBloc @Inject constructor(
             is AppEvent.DownloadSaiInstaller -> downloadSai()
             is AppEvent.LoadSaiStatus -> refreshSaiStatus()
             is AppEvent.SaiCheckUpdate -> checkSaiUpdate()
-            is AppEvent.OpenMicrogBatterySettings -> openMicrogBatterySettings()
+            is AppEvent.OpenMicrogBatterySettings -> openMicrogBatterySettings(event.packageName)
             is AppEvent.OpenApp -> openApp(event.packageName)
             is AppEvent.UpdateAppProgress -> updateAppProgress(event.packageName, event.progress)
             is AppEvent.UpdateAppStatus -> updateAppStatus(event.packageName, event.status)
@@ -1070,19 +1068,15 @@ class AppBloc @Inject constructor(
         }
     }
 
-    @Volatile
-    private var microgInstalledCache: Boolean? = null
+    private val microgInstalledCache = ConcurrentHashMap<String, Boolean>()
 
-    /** True when no MicroG build is on the device (result cached between installs). */
-    fun isMicrogMissing(): Boolean {
-        if (microgInstalledCache == null) {
-            microgInstalledCache = appManager.isAppInstalled(MICROG_PACKAGE)
-        }
-        return microgInstalledCache == false
+    /** Package identities are independent: a legacy install does not satisfy MicroG 8. */
+    fun missingMicrogPackages(): Set<String> = MicrogPackages.missing { pkg ->
+        microgInstalledCache.getOrPut(pkg) { appManager.isAppInstalled(pkg) }
     }
 
     private fun invalidateMicrogCache() {
-        microgInstalledCache = null
+        microgInstalledCache.clear()
     }
 
     /**
@@ -1119,10 +1113,14 @@ class AppBloc @Inject constructor(
      */
     private fun maybeSuggestMicroG(apps: List<RevancedApp>) {
         if (preferencesManager.isMicrogSuggestionShown()) return
-        if (!apps.any { it.requiresMicroG }) return
-        if (appManager.isAppInstalled(MICROG_PACKAGE)) return
-
-        val microgEntries = apps.filter { it.packageName == MICROG_PACKAGE }
+        val required = apps.mapNotNull { it.requiredMicrogPackage }.toSet()
+        val missing = required.intersect(missingMicrogPackages())
+        // Suggest only one installable stable entry for each required package, never both
+        // the stable and beta APKs for the same package.
+        val microgEntries = missing.mapNotNull { pkg ->
+            apps.firstOrNull { it.packageName == pkg && it.channel == "stable" }
+                ?: apps.firstOrNull { it.packageName == pkg }
+        }
         if (microgEntries.isEmpty()) return
 
         preferencesManager.setMicrogSuggestionShown()
@@ -1213,7 +1211,9 @@ class AppBloc @Inject constructor(
      * @return true when the uninstall may proceed straight away.
      */
     private fun shouldWarnBeforeUninstall(packageName: String): Boolean {
-        if (packageName != MICROG_PACKAGE) return false
+        if (packageName !in MicrogPackages.ALL) return false
+        // The installed patched app may predate the catalog's selected MicroG generation.
+        // Warn conservatively for either MicroG package rather than assuming it is safe.
         val currentState = _state.value
         val dependentInstalled = (currentState as? AppState.Success)?.apps?.any { app ->
             app.requiresMicroG && appManager.isAppInstalled(app.packageName)
@@ -1441,6 +1441,23 @@ class AppBloc @Inject constructor(
         Log.i(TAG, "🚀 Installing app directly: $packageName from $apkFilePath (requireUserAction=$requireUserAction)")
         viewModelScope.launch {
             try {
+                // A signed 8.x APK is not an update to 7.x (and vice versa). Verify the
+                // manifest package before either PackageInstaller or SAI receives it.
+                if (packageName in MicrogPackages.ALL) {
+                    val actualPackage = withContext(Dispatchers.IO) {
+                        runCatching { context.packageManager.getPackageArchiveInfo(apkFilePath, 0)?.packageName }.getOrNull()
+                    }
+                    if (actualPackage != packageName) {
+                        installationQueue.removeAll { it.packageName == packageName }
+                        installationRetries.remove(packageName)
+                        updateAppStatus(packageName, resolveActualStatus(packageName))
+                        showError(stringProvider.getString(
+                            R.string.microg_package_mismatch_message, packageName, actualPackage ?: "?"
+                        ))
+                        return@launch
+                    }
+                }
+
                 // When the catalog publishes a signing fingerprint for this build (e.g. the
                 // MicroG RE releases), verify the downloaded APK against it before committing an
                 // install session — a mismatch means this is not the publisher's build.
@@ -1623,31 +1640,30 @@ class AppBloc @Inject constructor(
         )
     }
 
-    private var microgBatteryPromptShown = false
+    private val microgBatteryPromptShown = mutableSetOf<String>()
 
     /**
      * Offer the battery-optimization screen once per process when microG lands without an
      * exemption — HyperOS 3 suspends it in the background and ReVanced apps then break.
      */
-    private fun promptMicrogBatteryExemption() {
-        if (microgBatteryPromptShown) return
-        microgBatteryPromptShown = true
+    private fun promptMicrogBatteryExemption(packageName: String) {
+        if (!microgBatteryPromptShown.add(packageName)) return
         val isExempt = runCatching {
             (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .isIgnoringBatteryOptimizations(MICROG_PACKAGE)
+                .isIgnoringBatteryOptimizations(packageName)
         }.getOrDefault(true)
         if (isExempt) return
         Log.i(TAG, "microG installed without battery-optimization exemption — offering settings")
         showConfirmationDialog(
             stringProvider.getString(R.string.microg_battery_title),
             stringProvider.getString(R.string.microg_battery_message),
-            AppEvent.OpenMicrogBatterySettings,
+            AppEvent.OpenMicrogBatterySettings(packageName),
             AppEvent.DismissDialog
         )
     }
 
     /** Open the most specific battery screen available for microG (HyperOS → stock → app info). */
-    private fun openMicrogBatterySettings() {
+    private fun openMicrogBatterySettings(packageName: String) {
         dismissDialog()
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK
         // HyperOS/MIUI per-app battery screen ("No restrictions") — HyperOS 3 removed the
@@ -1658,7 +1674,7 @@ class AppBloc @Inject constructor(
                 Intent().setComponent(
                     ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
                 )
-                    .putExtra("package_name", MICROG_PACKAGE)
+                    .putExtra("package_name", packageName)
                     .putExtra("package_label", stringProvider.getString(R.string.app_name))
                     .addFlags(flags)
             )
@@ -1670,7 +1686,7 @@ class AppBloc @Inject constructor(
             context.startActivity(
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$MICROG_PACKAGE")
+                    Uri.parse("package:$packageName")
                 ).addFlags(flags)
             )
             true
@@ -1679,7 +1695,7 @@ class AppBloc @Inject constructor(
         // Last resort: the app details page (other OEMs still expose the battery entry).
         runCatching {
             context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$MICROG_PACKAGE"))
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
                     .addFlags(flags)
             )
         }
@@ -1894,10 +1910,10 @@ statusForEntry(app, installedVersion)
             // The SAI plugin just changed on the device — refresh its Settings section.
             refreshSaiStatus()
         }
-        if (packageName == MICROG_PACKAGE) {
+        if (packageName in MicrogPackages.ALL) {
             // HyperOS 3 and other aggressive OEM skins put new installs under battery
             // saver, which kills microG in the background and breaks ReVanced apps.
-            promptMicrogBatteryExemption()
+            promptMicrogBatteryExemption(packageName)
         }
         val currentState = _state.value
         if (currentState is AppState.Success) {
@@ -2579,7 +2595,7 @@ statusForEntry(app, installedVersion)
             AppEvent.LoadApps -> "LoadApps"
             AppEvent.LoadSaiStatus -> "LoadSaiStatus"
             AppEvent.SaiCheckUpdate -> "SaiCheckUpdate"
-            AppEvent.OpenMicrogBatterySettings -> "OpenMicrogBatterySettings"
+            is AppEvent.OpenMicrogBatterySettings -> "OpenMicrogBatterySettings ${event.packageName}"
             AppEvent.RefreshApps -> "RefreshApps"
             AppEvent.LoadAppsFromCacheFirst -> "LoadAppsFromCacheFirst"
             AppEvent.BackgroundRefreshApps -> "BackgroundRefreshApps"

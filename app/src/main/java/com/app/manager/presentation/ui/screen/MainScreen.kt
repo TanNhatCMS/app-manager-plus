@@ -186,7 +186,8 @@ fun MainScreen(
                     favorites = currentState.favorites,
                     onOpenDetail = onOpenDetail,
                     sortOption = currentState.sortOption,
-                    isMicrogMissing = viewModel.isMicrogMissing(),
+                    missingMicrogPackages = viewModel.missingMicrogPackages(),
+                    microgCatalog = currentState.apps,
                     modifier = Modifier.padding(paddingValues)
                 )
 
@@ -593,13 +594,13 @@ private fun AppListScreen(
     favorites: Set<String> = emptySet(),
     onOpenDetail: (String) -> Unit = {},
     sortOption: AppSortOption = AppSortOption.CATALOG,
-    isMicrogMissing: Boolean = false,
+    missingMicrogPackages: Set<String> = emptySet(),
+    microgCatalog: List<com.app.manager.domain.model.RevancedApp> = apps,
     modifier: Modifier = Modifier
 ) {
 
     val context = LocalContext.current
     val updatableCount = apps.count { it.status == AppStatus.UPDATE_AVAILABLE }
-    val microgEntry = remember(apps) { apps.firstOrNull { it.packageName == AppBloc.MICROG_PACKAGE } }
     val filterCounts = remember(apps, favorites) {
         mapOf(
             AppFilterOption.ALL to apps.size,
@@ -684,6 +685,11 @@ private fun AppListScreen(
             items = apps,
             key = { index, app -> "${app.packageName}#${index}" }
         ) { _, app ->
+            val required = app.requiredMicrogPackage
+            val microgEntry = required?.let { pkg ->
+                microgCatalog.firstOrNull { it.packageName == pkg && it.channel == "stable" }
+                    ?: microgCatalog.firstOrNull { it.packageName == pkg }
+            }
             AppCard(
                 app = app,
                 onCardClick = { onOpenDetail(app.packageName) },
@@ -705,7 +711,7 @@ private fun AppListScreen(
                 isCompactMode = isCompactMode,
                 isFavorite = app.packageName in favorites,
                 onFavoriteClick = { onEvent(AppEvent.ToggleFavorite(app.packageName)) },
-                showInstallMicrog = app.requiresMicroG && microgEntry != null && isMicrogMissing,
+                showInstallMicrog = required != null && required in missingMicrogPackages && microgEntry != null,
                 onInstallMicrogClick = {
                     microgEntry?.let {
                         onEvent(AppEvent.DownloadApp(it.packageName, it.downloadUrl, it.entryKey))

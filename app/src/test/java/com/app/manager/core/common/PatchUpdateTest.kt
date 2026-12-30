@@ -32,19 +32,19 @@ class PatchUpdateTest {
 
     @Test
     fun `older recorded patch is an update`() {
-        val record = InstalledBuildRecord("21.04.223", "1.39.0", lastUpdateTime = 5_000L)
+        val record = InstalledBuildRecord(packageName = "app.morphe.android.youtube", versionName = "21.04.223", patchVersion = "1.39.0", lastUpdateTime = 5_000L)
         assertTrue(PatchUpdate.hasNewerPatch(app(), record, installedLastUpdateTime = 5_000L))
     }
 
     @Test
     fun `same recorded patch is not an update`() {
-        val record = InstalledBuildRecord("21.04.223", "1.40.0", lastUpdateTime = 5_000L)
+        val record = InstalledBuildRecord(packageName = "app.morphe.android.youtube", versionName = "21.04.223", patchVersion = "1.40.0", lastUpdateTime = 5_000L)
         assertFalse(PatchUpdate.hasNewerPatch(app(), record, installedLastUpdateTime = 5_000L))
     }
 
     @Test
     fun `record for a different app version is ignored`() {
-        val record = InstalledBuildRecord("21.13.163", "1.30.0", lastUpdateTime = publishedAt + 60_000L)
+        val record = InstalledBuildRecord(packageName = "app.morphe.android.youtube", versionName = "21.13.163", patchVersion = "1.30.0", lastUpdateTime = publishedAt + 60_000L)
         // The record belongs to another version's build — fall through to install-time logic.
         // The install came after the build was published, so it IS that build: no update.
         assertFalse(
@@ -54,7 +54,7 @@ class PatchUpdateTest {
 
     @Test
     fun `a record another installer overwrote is retired via lastUpdateTime`() {
-        val record = InstalledBuildRecord("21.04.223", "1.40.0", lastUpdateTime = 9_999L)
+        val record = InstalledBuildRecord(packageName = "app.morphe.android.youtube", versionName = "21.04.223", patchVersion = "1.40.0", lastUpdateTime = 9_999L)
         // The device's lastUpdateTime no longer matches the record: install-time path instead.
         assertTrue(PatchUpdate.hasNewerPatch(app(), record, installedLastUpdateTime = 0L) == false)
         // Unknown install time → no signal at all.

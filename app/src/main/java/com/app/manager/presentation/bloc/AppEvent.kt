@@ -33,7 +33,7 @@ sealed class AppEvent {
     /** Query the fork's latest GitHub release for the Settings plugin section. */
     data object SaiCheckUpdate : AppEvent()
     /** Open the battery-optimization screen for microG (HyperOS 3 suspends it otherwise). */
-    data object OpenMicrogBatterySettings : AppEvent()
+    data class OpenMicrogBatterySettings(val packageName: String) : AppEvent()
     data class OpenApp(val packageName: String) : AppEvent()
     data class UpdateAppProgress(val packageName: String, val progress: Float) : AppEvent()
     data class UpdateAppStatus(val packageName: String, val status: AppStatus) : AppEvent()

@@ -31,6 +31,7 @@
           "patchVersion": "2.8.0",
           "updatedAt": "2026-12-29T15:21:21Z",
           "requiresMicroG": true,
+          "microgPackageName": "app.morphe.android.gms",
           "index": 1
         },
         {
@@ -46,6 +47,7 @@
           "patchVersion": "2.9.0-dev.6",
           "updatedAt": "2026-12-29T15:21:21Z",
           "requiresMicroG": true,
+          "microgPackageName": "app.morphe.android.gms",
           "index": 2
         }
       ]
