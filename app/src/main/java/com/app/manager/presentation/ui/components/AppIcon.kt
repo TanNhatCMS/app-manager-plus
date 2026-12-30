@@ -21,6 +21,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.app.manager.R
+import com.app.manager.config.Config
+
+/** Local official icon for the modern MicroG package; leave all other entries unchanged. */
+internal fun appIconModel(packageName: String?, url: String): Any =
+    if (packageName == Config.MORPHE_MICROG_PACKAGE) R.drawable.ic_morphe_microg else url
 
 /**
  * An app's icon on a neutral tile. The tile is what shows while the image loads, and a generic
@@ -39,9 +45,11 @@ fun AppIcon(
     size: Dp,
     cornerRadius: Dp,
     modifier: Modifier = Modifier,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    packageName: String
 ) {
-    var failed by remember(url) { mutableStateOf(url.isBlank()) }
+    val model = appIconModel(packageName, url)
+    var failed by remember(model) { mutableStateOf(model is String && model.isBlank()) }
     Box(
         modifier = modifier
             .size(size)
@@ -58,7 +66,7 @@ fun AppIcon(
             )
         } else {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

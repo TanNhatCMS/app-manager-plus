@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Morphe MicroG icon; Copyright 2026 Morphe. Apache-2.0.
+     Source: MorpheApp/morphe-microg@e409931916c10a5a0ed7bf34b0d2b9015c5ca367
+     Used only to identify the official Morphe MicroG app in the catalog. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="72dp" android:height="72dp" />
+            <solid android:color="#EEEEEE" />
+        </shape>
+    </item>
+    <item android:bottom="-18dp" android:left="-18dp" android:top="-18dp" android:right="-18dp"
+        android:drawable="@drawable/ic_morphe_microg_foreground" />
+</layer-list>

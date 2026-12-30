@@ -44,7 +44,7 @@ fun AppCheckRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppIcon(url = app.iconUrl, size = 36.dp, cornerRadius = 8.dp)
+        AppIcon(url = app.iconUrl, size = 36.dp, cornerRadius = 8.dp, packageName = app.packageName)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

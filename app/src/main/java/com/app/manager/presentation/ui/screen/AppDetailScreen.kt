@@ -144,6 +144,7 @@ fun AppDetailScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(
                     url = app.iconUrl,
+                    packageName = app.packageName,
                     size = 64.dp,
                     cornerRadius = 14.dp,
                     contentDescription = null
