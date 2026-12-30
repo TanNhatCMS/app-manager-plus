@@ -46,7 +46,7 @@ fun AppIcon(
     cornerRadius: Dp,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    packageName: String? = null
+    packageName: String
 ) {
     val model = appIconModel(packageName, url)
     var failed by remember(model) { mutableStateOf(model is String && model.isBlank()) }
