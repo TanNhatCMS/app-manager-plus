@@ -170,6 +170,7 @@
     <string name="microg_suggestion_description">Some apps in the catalog (Morphe/ReVanced YouTube and others) need MicroG to run. None is installed yet — pick a build to install:</string>
     <string name="microg_suggestion_confirm">Install selected</string>
     <string name="microg_suggestion_dismiss">Not now</string>
+    <string name="microg_package_mismatch_message">Blocked installing MicroG: expected package %1$s but APK contains %2$s.</string>
     <string name="microg_uninstall_warning_title">Uninstall MicroG?</string>
     <string name="microg_uninstall_warning_message">Apps that depend on MicroG are still installed. They may stop working after MicroG is removed.</string>
 

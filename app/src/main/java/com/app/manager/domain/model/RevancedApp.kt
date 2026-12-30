@@ -37,8 +37,13 @@ data class RevancedApp(
     val githubAssetNoicon: Boolean = false,
     /** Expected SHA-256 fingerprint of the build's signing certificate (colon-separated hex).
      *  Non-null → the downloaded APK is verified against it before installing. */
-    val signingSha256: String? = null
+    val signingSha256: String? = null,
+    /** Exact MicroG package required by this build, when declared by the catalog. */
+    val microgPackageName: String? = null
 ) {
+    val requiredMicrogPackage: String?
+        get() = MicrogPackages.requiredPackage(requiresMicroG, microgPackageName, vendor, patchVersion)
+
     /**
      * Unique per-catalog-entry identity. Entries can share a packageName (the stable and dev
      * builds of one app) — download state, progress and files must be keyed by this, not by

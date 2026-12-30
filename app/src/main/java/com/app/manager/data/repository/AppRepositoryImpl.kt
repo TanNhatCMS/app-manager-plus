@@ -164,27 +164,28 @@ class AppRepositoryImpl @Inject constructor(
 
     /**
      * The Morphe MicroG build is tracked in code, not in apps-v2.json: this strips any catalog
-     * MicroG entries of the Morphe vendor and appends the two manager-owned entries that follow
-     * the MorpheApp/MicroG-RE release stream — `stable` = newest "Latest" release, `beta` =
+     * MicroG entries of the Morphe vendor and appends separate modern and legacy entries that follow
+     * the MorpheApp/morphe-microg release stream — `stable` = newest "Latest" release, `beta` =
      * newest pre-release (shown when the beta channel is enabled). The entries are resolved to a
      * concrete APK by [resolveDynamicEntries]; the static values below are the offline fallback.
      */
     private fun injectMorpheMicrog(apps: List<RevancedApp>): List<RevancedApp> {
         val withoutCatalogMicrog = apps.filterNot { app ->
-            app.vendor == "morphe" && app.packageName == Config.MORPHE_MICROG_PACKAGE
+            app.vendor == "morphe" && app.packageName in setOf(Config.MORPHE_MICROG_PACKAGE, Config.LEGACY_MICROG_PACKAGE)
         }
         val noicon = runCatching {
             preferencesManager.getAppConfig().microgIconHidden
         }.getOrDefault(false)
+        fun fallbackUrl(url: String) = if (noicon) url.removeSuffix(".apk") + "-noicon.apk" else url
         val stable = RevancedApp(
             packageName = Config.MORPHE_MICROG_PACKAGE,
-            title = "MicroG RE",
+            title = "Morphe MicroG 8+",
             latestVersionCode = 0L,
             latestVersionName = Config.MORPHE_MICROG_FALLBACK_STABLE_VERSION,
             currentVersion = appManager.getInstalledVersionName(Config.MORPHE_MICROG_PACKAGE),
-            description = "MicroG Services (MorpheApp build) — follows the newest Latest release of MorpheApp/MicroG-RE; the APK variant is matched to this device.",
+            description = "MicroG Services (MorpheApp build) — follows the newest Latest release of MorpheApp/morphe-microg; the APK variant is matched to this device.",
             iconUrl = Config.MORPHE_ICON_URL,
-            downloadUrl = Config.MORPHE_MICROG_FALLBACK_STABLE_URL,
+            downloadUrl = fallbackUrl(Config.MORPHE_MICROG_FALLBACK_STABLE_URL),
             requiresMicroG = false,
             index = 3,
             status = AppStatus.UNKNOWN,
@@ -196,15 +197,25 @@ class AppRepositoryImpl @Inject constructor(
             signingSha256 = Config.MORPHE_MICROG_FINGERPRINT
         )
         val beta = stable.copy(
-            title = "MicroG RE Thử nghiệm",
+            title = "Morphe MicroG 8+ Thử nghiệm",
             latestVersionName = Config.MORPHE_MICROG_FALLBACK_BETA_VERSION,
-            description = "MicroG Services (MorpheApp build) — follows the newest Pre-release of MorpheApp/MicroG-RE; the APK variant is matched to this device.",
-            downloadUrl = Config.MORPHE_MICROG_FALLBACK_BETA_URL,
+            description = "MicroG Services (MorpheApp build) — follows the newest Pre-release of MorpheApp/morphe-microg; the APK variant is matched to this device.",
+            downloadUrl = fallbackUrl(Config.MORPHE_MICROG_FALLBACK_BETA_URL),
             index = 4,
             channel = "beta",
             githubPrerelease = true
         )
-        return withoutCatalogMicrog + stable + beta
+        val legacy = stable.copy(
+            packageName = Config.LEGACY_MICROG_PACKAGE,
+            title = "MicroG RE 7.6 (Legacy)",
+            latestVersionName = Config.LEGACY_MICROG_FALLBACK_VERSION,
+            currentVersion = appManager.getInstalledVersionName(Config.LEGACY_MICROG_PACKAGE),
+            description = "Legacy MicroG for older or third-party patches. Installs separately from Morphe MicroG 8+.",
+            downloadUrl = fallbackUrl(Config.LEGACY_MICROG_FALLBACK_URL),
+            index = 5,
+            channel = "stable"
+        )
+        return withoutCatalogMicrog + stable + beta + legacy
     }
 
     /**
@@ -219,7 +230,10 @@ class AppRepositoryImpl @Inject constructor(
         return apps.map { app ->
             val repo = app.githubRepo ?: return@map app
             val resolved = runCatching {
-                githubReleaseResolver.resolve(repo, app.githubPrerelease, app.githubAssetNoicon)
+                githubReleaseResolver.resolve(
+                    repo, app.githubPrerelease, app.githubAssetNoicon,
+                    releasePackage = app.packageName.takeIf { repo.equals(Config.MORPHE_MICROG_REPO, ignoreCase = true) }
+                )
             }.getOrNull() ?: return@map app
 
             Log.d(TAG, "Resolved $repo (prerelease=${app.githubPrerelease}): v${resolved.versionName} → ${resolved.downloadUrl}")
@@ -304,6 +318,7 @@ class AppRepositoryImpl @Inject constructor(
         val iconUrl = obj.string("iconUrl", "icon_url", "icon")?.withBaseUrl() ?: ""
         val downloadUrl = obj.string("downloadUrl", "download_url", "url", "apk", "link")?.withBaseUrl()
         val requiresMicroG = obj.boolean("requiresMicroG", "requires_microg", "microg") ?: false
+        val microgPackageName = obj.string("microgPackageName", "microg_package_name")
         val appIndex = obj.int("index", "order") ?: fallbackIndex
         val currentVersion = appManager.getInstalledVersionName(packageName)
         val channel = obj.string("channel")
@@ -343,7 +358,8 @@ class AppRepositoryImpl @Inject constructor(
             githubRepo = githubRepo,
             githubPrerelease = githubPrerelease,
             githubAssetNoicon = githubAssetNoicon,
-            signingSha256 = signingSha256
+            signingSha256 = signingSha256,
+            microgPackageName = microgPackageName
         )
     }
 

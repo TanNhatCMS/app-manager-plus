@@ -170,6 +170,7 @@
     <string name="microg_suggestion_description">Một số ứng dụng trong danh sách (Morphe/ReVanced YouTube và các app khác) cần MicroG để chạy. Chưa có bản nào được cài — chọn bản để cài:</string>
     <string name="microg_suggestion_confirm">Cài các mục đã chọn</string>
     <string name="microg_suggestion_dismiss">Để sau</string>
+    <string name="microg_package_mismatch_message">Đã chặn cài MicroG: cần gói %1$s nhưng APK chứa %2$s.</string>
     <string name="microg_uninstall_warning_title">Gỡ MicroG?</string>
     <string name="microg_uninstall_warning_message">Vẫn còn ứng dụng phụ thuộc vào MicroG đang được cài đặt. Chúng có thể ngừng hoạt động sau khi gỡ MicroG.</string>
 

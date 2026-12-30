@@ -2,6 +2,7 @@ package com.app.manager.data.manager
 
 import android.os.Build
 import android.util.Log
+import com.app.manager.domain.model.MicrogPackages
 import com.app.manager.core.di.NetworkModule.ApiClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,9 +59,13 @@ object ReleaseAssetPicker {
         releases: List<GitHubRelease>,
         wantPrerelease: Boolean,
         abiTag: String?,
-        noicon: Boolean
+        noicon: Boolean,
+        releasePackage: String? = null
     ): Pair<GitHubRelease, ReleaseAsset>? {
-        val release = releases.firstOrNull { it.prerelease == wantPrerelease && it.assets.isNotEmpty() }
+        val release = releases.firstOrNull {
+            it.prerelease == wantPrerelease && it.assets.isNotEmpty() &&
+                (releasePackage == null || MicrogPackages.forRelease(it.tag) == releasePackage)
+        }
             ?: return null
 
         val iconMarker = if (noicon) "-noicon" else "-icon"
@@ -100,10 +105,10 @@ class GitHubReleaseResolver @Inject constructor(
 
     private val cache = ConcurrentHashMap<String, Pair<Long, List<GitHubRelease>>>()
 
-    suspend fun resolve(repo: String, wantPrerelease: Boolean, noicon: Boolean = false): ResolvedRelease? {
+    suspend fun resolve(repo: String, wantPrerelease: Boolean, noicon: Boolean = false, releasePackage: String? = null): ResolvedRelease? {
         val releases = fetchReleases(repo) ?: return null
         val abiTag = deviceAbiTag()
-        val (release, asset) = ReleaseAssetPicker.pick(releases, wantPrerelease, abiTag, noicon) ?: return null
+        val (release, asset) = ReleaseAssetPicker.pick(releases, wantPrerelease, abiTag, noicon, releasePackage) ?: return null
         return ResolvedRelease(
             versionName = release.tag,
             downloadUrl = asset.url,
