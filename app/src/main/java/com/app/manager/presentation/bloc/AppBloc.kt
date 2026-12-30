@@ -172,7 +172,8 @@ class AppBloc @Inject constructor(
                     
                     if (packageName != null && filePath != null) {
                         Log.i(TAG, "📥 Individual download complete broadcast: $packageName")
-                        handleEvent(AppEvent.DownloadCompleted(packageName, filePath))
+                        val downloadKey = intent.getStringExtra("download_key") ?: packageName
+                        handleDownloadCompleted(downloadKey, packageName, filePath)
                     }
                 }
                 
@@ -596,7 +597,7 @@ class AppBloc @Inject constructor(
                         Log.i(TAG, "⏭️ Skipping already handled/installing package: $key (status=$currentStatus)")
                     } else {
                         // Trigger download completion handling
-                        handleEvent(AppEvent.DownloadCompleted(download.packageName, download.filePath!!))
+                        handleDownloadCompleted(key, download.packageName, download.filePath!!)
                     }
                 } else if (!download.isComplete) {
                     Log.i(TAG, "🔄 Download still in progress: $key (${download.progress}%)")
@@ -1255,7 +1256,11 @@ class AppBloc @Inject constructor(
 
         // Reuse an already-present APK instead of downloading it again (fixes #22): the file
         // from a previous session or download goes straight into the install queue.
-        getDownloadPath(key)?.let { existingPath ->
+        if (activeInstallation?.packageName == packageName) {
+            Log.i(TAG, "Install already active for $packageName")
+            return
+        }
+        getDownloadPath(key, downloadUrl)?.let { existingPath ->
             Log.i(TAG, "APK already present for $key at $existingPath — skipping download")
             val currentState = _state.value
             val appName = (currentState as? AppState.Success)
@@ -1267,12 +1272,12 @@ class AppBloc @Inject constructor(
             return
         }
 
-        activeDownloadUrls[key] = downloadUrl
         Log.i(TAG, "Starting download: $key")
         Log.d(TAG, "Download URL: $downloadUrl")
 
         // Cancel any existing download for this entry
         cancelDownload(key, packageName)
+        activeDownloadUrls[key] = downloadUrl
 
         // Clear completed downloads tracking to allow re-download and installation
         completedDownloads.remove(key)
@@ -1362,6 +1367,15 @@ class AppBloc @Inject constructor(
     private fun handleDownloadCompleted(downloadKey: String, packageName: String, filePath: String) {
         if (downloadKey in SAI_PACKAGES) {
             updateSaiStatus { it.copy(isDownloading = false, downloadProgress = 1f) }
+        }
+        // If a device/variant selection changed mid-download, do not queue the previous APK.
+        val expectedUrl = activeDownloadUrls[downloadKey] ?: (_state.value as? AppState.Success)
+            ?.apps?.find { it.entryKey == downloadKey }?.downloadUrl
+        if (packageName in MicrogPackages.ALL && expectedUrl != null &&
+            !com.app.manager.data.manager.ApkDownloadIdentity.matches(File(filePath), expectedUrl)
+        ) {
+            Log.w(TAG, "Ignoring APK for an outdated MicroG asset: $downloadKey")
+            return
         }
         // Prevent duplicate handling of the same download completion
         if (completedDownloads.contains(downloadKey)) {
@@ -2768,7 +2782,7 @@ statusForEntry(app, installedVersion)
     /**
      * Get download path for a package
      */
-    private fun getDownloadPath(downloadKey: String): String? {
+    private fun getDownloadPath(downloadKey: String, expectedUrl: String? = null): String? {
         val safeKey = downloadKey.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val candidates = listOf(
             // Per-entry file (stable/dev of one app each get their own APK)
@@ -2778,7 +2792,10 @@ statusForEntry(app, installedVersion)
             File(File(context.getExternalFilesDir(null), "downloads"), "$downloadKey.apk"),
             File(File(context.getExternalFilesDir(null), "AppManager"), "$downloadKey.apk")
         )
-        return candidates.firstOrNull { it.exists() }?.absolutePath
+        return candidates.firstOrNull { file ->
+            if (expectedUrl == null) file.isFile
+            else com.app.manager.data.manager.ApkDownloadIdentity.matches(file, expectedUrl)
+        }?.absolutePath
     }
 
     /**

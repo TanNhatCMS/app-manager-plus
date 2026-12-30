@@ -192,6 +192,16 @@ fun AppDetailScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
+            app.downloadAbi?.let { abi ->
+                val name = when (abi) {
+                    "arm64-v8a" -> "ARM64 (arm64-v8a)"
+                    "armeabi-v7a" -> "ARMv7 (armeabi-v7a)"
+                    else -> stringResource(R.string.apk_universal)
+                }
+                val icon = stringResource(if (app.githubAssetNoicon) R.string.apk_no_icon else R.string.apk_with_icon)
+                val size = app.downloadSizeBytes?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
+                DetailInfoRow(label = stringResource(R.string.apk_auto_selected_label), value = listOfNotNull(name, icon, size).joinToString(" · "))
+            }
             app.variantLabel?.takeIf { it.isNotBlank() }?.let {
                 DetailInfoRow(label = stringResource(R.string.detail_variant), value = it)
             }

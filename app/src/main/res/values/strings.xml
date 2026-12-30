@@ -263,4 +263,9 @@
     <string name="patch_version_unknown">Unknown</string>
     <string name="installed_patch_label">Installed patches</string>
     <string name="latest_patch_label">Latest patches</string>
+    <string name="apk_universal">Universal</string>
+    <string name="apk_with_icon">With icon</string>
+    <string name="apk_no_icon">No icon</string>
+    <string name="apk_auto_selected">Auto-selected: %1$s</string>
+    <string name="apk_auto_selected_label">Selected APK</string>
 </resources>

@@ -83,4 +83,30 @@ class ReleaseAssetPickerTest {
         assertNull(ReleaseAssetPicker.pick(mixed.take(2), false, null, false, MicrogPackages.LEGACY))
     }
 
+    @Test
+    fun `arm64 device with 32 bit support can use armv7 when arm64 missing`() {
+        val release = GitHubRelease("8.0.1", false, 1L, assets("8.0.1").filterNot { it.name.endsWith("arm64-v8a.apk") })
+        assertEquals("armeabi-v7a", ReleaseAssetPicker.pickAsset(release, listOf("arm64-v8a", "armeabi-v7a"), false)?.abi)
+        assertEquals("universal", ReleaseAssetPicker.pickAsset(release, listOf("arm64-v8a"), false)?.abi)
+    }
+
+    @Test
+    fun `never switch icon preference and never use incompatible ABI`() {
+        val release = GitHubRelease("8.0.1", false, 1L, assets("8.0.1").filterNot { it.name.contains("-noicon") })
+        assertNull(ReleaseAssetPicker.pickAsset(release, listOf("arm64-v8a"), true))
+        assertEquals("universal", ReleaseAssetPicker.pickAsset(release, listOf("x86_64", "arm64-v8a"), false)?.abi)
+        assertEquals("armeabi-v7a", ReleaseAssetPicker.pickAsset(release, listOf("armeabi-v7a"), false)?.abi)
+    }
+
+    @Test
+    fun `verified offline fallbacks use compatible split and preserve noicon`() {
+        val tag = "8.0.1"
+        val url = "https://github.com/MorpheApp/morphe-microg/releases/download/$tag/microg-$tag.apk"
+        val arm64 = ReleaseAssetPicker.knownFallback(tag, url, listOf("arm64-v8a"), true)!!
+        assertEquals("microg-8.0.1-noicon-arm64-v8a.apk", arm64.name)
+        assertEquals(47358705L, arm64.sizeBytes)
+        assertEquals("microg-8.0.1-icon-armeabi-v7a.apk", ReleaseAssetPicker.knownFallback(tag, url, listOf("armeabi-v7a"), false)?.name)
+        assertEquals("microg-8.0.1-noicon.apk", ReleaseAssetPicker.knownFallback(tag, url, listOf("x86_64"), true)?.name)
+        assertNull(ReleaseAssetPicker.knownFallback("99.0.0", url, listOf("arm64-v8a"), true))
+    }
 }

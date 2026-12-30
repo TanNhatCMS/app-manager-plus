@@ -68,7 +68,11 @@ class SimpleDownloadManager @Inject constructor(
         }
 
         // Bytes already in the .part file, resumed via an HTTP Range request.
-        var received = readResumeBytes(partFile, metaFile)
+        var received = ApkDownloadIdentity.readResumeBytes(partFile, metaFile, downloadUrl)
+        if (received == 0L) {
+            partFile.delete()
+            metaFile.delete()
+        }
 
         var attempt = 0
         var completedDownload: AppDownload? = null
@@ -134,7 +138,7 @@ class SimpleDownloadManager @Inject constructor(
                                 out.write(buffer, 0, read)
                                 received += read
                                 lastProgressAt.set(System.currentTimeMillis())
-                                metaFile.writeText(received.toString())
+                                ApkDownloadIdentity.saveResume(metaFile, downloadUrl, received)
 
                                 val progress = (received.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                                 val item = AppDownload(
@@ -144,7 +148,7 @@ class SimpleDownloadManager @Inject constructor(
                                     progress = progress,
                                     isComplete = false
                                 )
-                                activeDownloads[packageName] = item
+                                activeDownloads[downloadKey] = item
                                 emit(item)
                             }
                         }
@@ -160,11 +164,13 @@ class SimpleDownloadManager @Inject constructor(
                 }
 
                 runCatching {
+                    ApkDownloadIdentity.sourceFile(outputFile).delete()
                     if (outputFile.exists()) outputFile.delete()
                     if (!partFile.renameTo(outputFile)) {
                         throw IOException("Could not move completed download into place")
                     }
                     metaFile.delete()
+                    ApkDownloadIdentity.sourceFile(outputFile).writeText(downloadUrl)
                 }.onFailure { throw it }
 
                 val completed = AppDownload(
@@ -174,7 +180,7 @@ class SimpleDownloadManager @Inject constructor(
                     progress = 1f,
                     isComplete = true
                 )
-                activeDownloads[packageName] = completed
+                activeDownloads[downloadKey] = completed
                 emit(completed)
                 completedDownload = completed
             } catch (e: IOException) {
@@ -183,7 +189,7 @@ class SimpleDownloadManager @Inject constructor(
                     throw IOException("Download cancelled: $packageName", e)
                 }
                 // Keep the .part file and its metadata — the next attempt resumes from there.
-                metaFile.writeText(received.toString())
+                ApkDownloadIdentity.saveResume(metaFile, downloadUrl, received)
                 if (attempt >= MAX_RETRIES) throw e
                 attempt++
                 delay(RETRY_BACKOFF_MS * attempt)
@@ -200,6 +206,7 @@ class SimpleDownloadManager @Inject constructor(
         val completedIntent = Intent(DownloadService.ACTION_DOWNLOAD_COMPLETE).apply {
             putExtra(DownloadService.EXTRA_PACKAGE_NAME, packageName)
             putExtra(DownloadService.EXTRA_FILE_PATH, outputFile.absolutePath)
+            putExtra("download_key", downloadKey)
         }
         context.sendBroadcast(completedIntent)
     }.flowOn(Dispatchers.IO)
@@ -211,14 +218,6 @@ class SimpleDownloadManager @Inject constructor(
             Request.Builder().url(downloadUrl).build()
         }
         return okHttpClient.newCall(request)
-    }
-
-    /** Bytes recorded in the resume metadata — 0 when there is no usable .part file. */
-    private fun readResumeBytes(partFile: File, metaFile: File): Long {
-        if (!partFile.exists() || !metaFile.exists()) return 0L
-        val recorded = metaFile.readText().trim().toLongOrNull() ?: return 0L
-        if (recorded <= 0L || recorded > partFile.length()) return 0L
-        return recorded
     }
 
     private fun resolveDownloadDirectory(configuredPath: String): File {

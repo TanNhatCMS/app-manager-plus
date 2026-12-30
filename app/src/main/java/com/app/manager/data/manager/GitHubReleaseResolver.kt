@@ -14,6 +14,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +22,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** One release asset: the APK file name and its direct download URL. */
-data class ReleaseAsset(val name: String, val url: String)
+data class ReleaseAsset(val name: String, val url: String, val sizeBytes: Long? = null) {
+    val abi: String get() = when {
+        name.endsWith("-arm64-v8a.apk") -> "arm64-v8a"
+        name.endsWith("-armeabi-v7a.apk") -> "armeabi-v7a"
+        else -> "universal"
+    }
+}
 
 /** One GitHub release: tag, prerelease flag, publish time and its APK assets. */
 data class GitHubRelease(
@@ -62,24 +69,55 @@ object ReleaseAssetPicker {
         noicon: Boolean,
         releasePackage: String? = null
     ): Pair<GitHubRelease, ReleaseAsset>? {
+        return pickForDevice(releases, wantPrerelease, listOfNotNull(abiTag), noicon, releasePackage)
+    }
+
+    /** Match only exact asset names, preserving the requested icon setting and ABI compatibility. */
+    fun pickForDevice(
+        releases: List<GitHubRelease>,
+        wantPrerelease: Boolean,
+        supportedAbis: List<String>,
+        noicon: Boolean,
+        releasePackage: String? = null
+    ): Pair<GitHubRelease, ReleaseAsset>? {
         val release = releases.firstOrNull {
             it.prerelease == wantPrerelease && it.assets.isNotEmpty() &&
                 (releasePackage == null || MicrogPackages.forRelease(it.tag) == releasePackage)
-        }
-            ?: return null
-
-        val iconMarker = if (noicon) "-noicon" else "-icon"
-        val abiAsset = abiTag?.let { abi ->
-            release.assets.firstOrNull { asset -> asset.name.endsWith("$iconMarker-$abi.apk") }
-        }
-        if (abiAsset != null) return release to abiAsset
-
-        // Universal: the bare `microg-<tag>.apk` (or its -noicon sibling).
-        val universalName = if (noicon) "microg-${release.tag}-noicon.apk" else "microg-${release.tag}.apk"
-        val universal = release.assets.firstOrNull { it.name == universalName }
-            ?: release.assets.firstOrNull { it.name.endsWith(".apk") && !it.name.contains("-arm64-v8a") && !it.name.contains("-armeabi-v7a") }
-        return universal?.let { release to it }
+        } ?: return null
+        val asset = pickAsset(release, supportedAbis, noicon) ?: return null
+        return release to asset
     }
+
+    fun pickAsset(release: GitHubRelease, supportedAbis: List<String>, noicon: Boolean): ReleaseAsset? {
+        val prefix = "microg-${release.tag}"
+        val marker = if (noicon) "-noicon" else "-icon"
+        val universal = if (noicon) "$prefix-noicon.apk" else "$prefix.apk"
+        val armAbis = setOf("arm64-v8a", "armeabi-v7a")
+        // A primary x86/x86_64 ABI should use the universal build, not ARM translation.
+        val names = if (supportedAbis.firstOrNull()?.let { it in armAbis } == true) {
+            supportedAbis.filter { it in armAbis }.distinct().map { "$prefix$marker-$it.apk" } + universal
+        } else listOf(universal)
+        return names.firstNotNullOfOrNull { name -> release.assets.firstOrNull { it.name == name } }
+    }
+
+    /** Only for the three pinned releases whose six asset names were verified upstream. */
+    fun knownFallback(tag: String, universalUrl: String, supportedAbis: List<String>, noicon: Boolean): ReleaseAsset? {
+        val sizes = when (tag) {
+            "8.0.1" -> listOf(47358705L, 45126401L, 117881389L)
+            "8.0.2-dev.11" -> listOf(47477489L, 45245185L, 118000173L)
+            "7.6.2" -> listOf(46270451L, 44062721L, 113704551L)
+            else -> return null
+        }
+        val base = universalUrl.substringBeforeLast('/')
+        val prefix = "microg-$tag"
+        val assets = listOf(
+            "$prefix-icon-arm64-v8a.apk" to sizes[0], "$prefix-noicon-arm64-v8a.apk" to sizes[0],
+            "$prefix-icon-armeabi-v7a.apk" to sizes[1], "$prefix-noicon-armeabi-v7a.apk" to sizes[1],
+            "$prefix.apk" to sizes[2], "$prefix-noicon.apk" to sizes[2]
+        ).map { (name, size) -> ReleaseAsset(name, "$base/$name", size) }
+        return pickAsset(GitHubRelease(tag, false, 0L, assets), supportedAbis, noicon)
+    }
+
 }
 
 /**
@@ -100,31 +138,21 @@ class GitHubReleaseResolver @Inject constructor(
     data class ResolvedRelease(
         val versionName: String,
         val downloadUrl: String,
-        val updatedAtMs: Long
+        val updatedAtMs: Long,
+        val asset: ReleaseAsset
     )
 
     private val cache = ConcurrentHashMap<String, Pair<Long, List<GitHubRelease>>>()
 
     suspend fun resolve(repo: String, wantPrerelease: Boolean, noicon: Boolean = false, releasePackage: String? = null): ResolvedRelease? {
         val releases = fetchReleases(repo) ?: return null
-        val abiTag = deviceAbiTag()
-        val (release, asset) = ReleaseAssetPicker.pick(releases, wantPrerelease, abiTag, noicon, releasePackage) ?: return null
+        val (release, asset) = ReleaseAssetPicker.pickForDevice(releases, wantPrerelease, Build.SUPPORTED_ABIS.toList(), noicon, releasePackage) ?: return null
         return ResolvedRelease(
             versionName = release.tag,
             downloadUrl = asset.url,
-            updatedAtMs = release.publishedAtMs
+            updatedAtMs = release.publishedAtMs,
+            asset = asset
         )
-    }
-
-    /**
-     * The ABI whose single-ABI build fits this device, based on the preferred ABI: `arm64-v8a`
-     * for a 64-bit ARM userspace, `armeabi-v7a` for a 32-bit one. Anything else (x86_64 emulator,
-     * unknown) returns null → universal APK, which runs everywhere the others run.
-     */
-    private fun deviceAbiTag(): String? = when (Build.SUPPORTED_ABIS.firstOrNull()) {
-        "arm64-v8a" -> "arm64-v8a"
-        "armeabi-v7a" -> "armeabi-v7a"
-        else -> null
     }
 
     /** Releases newest-first; serves a ≤[CACHE_TTL_MS]-old cache, or the stale one on failure. */
@@ -168,7 +196,7 @@ class GitHubReleaseResolver @Inject constructor(
                 val name = (asset["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 val url = (asset["browser_download_url"] as? JsonPrimitive)?.contentOrNull
                     ?: return@mapNotNull null
-                ReleaseAsset(name, url)
+                ReleaseAsset(name, url, (asset["size"] as? JsonPrimitive)?.longOrNull)
             }.orEmpty()
             GitHubRelease(tag, prerelease, publishedAt, assets)
         }

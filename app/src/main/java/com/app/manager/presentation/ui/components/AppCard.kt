@@ -314,6 +314,25 @@ fun AppCard(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
+            app.downloadAbi?.let { abi ->
+                val name = when (abi) {
+                    "arm64-v8a" -> "ARM64"
+                    "armeabi-v7a" -> "ARMv7"
+                    else -> stringResource(R.string.apk_universal)
+                }
+                val icon = stringResource(if (app.githubAssetNoicon) R.string.apk_no_icon else R.string.apk_with_icon)
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val size = app.downloadSizeBytes?.let {
+                    android.text.format.Formatter.formatShortFileSize(context, it)
+                }
+                Text(
+                    text = stringResource(R.string.apk_auto_selected, listOfNotNull(name, icon, size).joinToString(" · ")),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
             if (app.currentVersion != null && app.patchVersion != null) {
                 Text(
                     text = stringResource(R.string.installed_patch_badge,
