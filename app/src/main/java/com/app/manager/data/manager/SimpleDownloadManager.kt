@@ -38,14 +38,16 @@ class SimpleDownloadManager @Inject constructor(
 
     /** Live OkHttp calls per package — cancelling one actually stops the transfer. */
     private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val activeGenerations = mutableMapOf<String, Any>()
 
     fun getActiveDownloads(): Map<String, AppDownload> = activeDownloads.toMap()
 
     fun cancelDownload(downloadKey: String) {
-        activeDownloads.remove(downloadKey)
-        // Cancelling the call makes execute()/read throw an IOException in the download flow,
-        // so the collecting job ends instead of the transfer silently running to completion.
-        activeCalls.remove(downloadKey)?.cancel()
+        synchronized(activeCalls) {
+            activeGenerations.remove(downloadKey)
+            activeDownloads.remove(downloadKey)
+            activeCalls.remove(downloadKey)?.cancel()
+        }
     }
 
     /**
@@ -53,19 +55,33 @@ class SimpleDownloadManager @Inject constructor(
      * of one app share the packageName but download different assets, so their calls, progress
      * and files must never collide (keyed by [RevancedApp.entryKey] by the caller).
      */
-    fun downloadApp(packageName: String, downloadUrl: String, downloadKey: String = packageName): Flow<AppDownload> = flow {
+    fun downloadApp(
+        packageName: String,
+        downloadUrl: String,
+        downloadKey: String = packageName,
+        buildKey: ApkBuildKey = ApkBuildKey(downloadKey, downloadUrl)
+    ): Flow<AppDownload> = flow {
         val configuredPath = runCatching { preferencesManager.getAppConfig().downloadPath }.getOrDefault("")
         val internalDir = File(context.cacheDir, "downloads").apply { mkdirs() }
-        val safeKey = downloadKey.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val outputFile = File(internalDir, "$safeKey.apk")
-        val partFile = File(internalDir, "$safeKey.apk.part")
-        val metaFile = File(internalDir, "$safeKey.apk.part.meta")
+        val outputFile = buildKey.apk(internalDir)
+        outputFile.parentFile?.mkdirs()
+        val partFile = File(outputFile.path + ".part")
+        val metaFile = File(outputFile.path + ".part.meta")
 
-        // Single flight per entry: a newer request replaces whatever is still running.
-        activeCalls[downloadKey]?.let { previous ->
-            previous.cancel()
-            activeCalls.remove(downloadKey, previous)
+        // A superseded transfer must not retry under the new request's entry key.
+        val generation = Any()
+        synchronized(activeCalls) {
+            activeGenerations[downloadKey] = generation
+            activeDownloads.remove(downloadKey)
+            activeCalls.remove(downloadKey)?.cancel()
         }
+        fun checkCurrent() {
+            if (synchronized(activeCalls) { activeGenerations[downloadKey] !== generation }) {
+                throw kotlinx.coroutines.CancellationException("Download superseded: $downloadKey")
+            }
+        }
+
+        try {
 
         // Bytes already in the .part file, resumed via an HTTP Range request.
         var received = ApkDownloadIdentity.readResumeBytes(partFile, metaFile, downloadUrl)
@@ -79,7 +95,10 @@ class SimpleDownloadManager @Inject constructor(
 
         while (completedDownload == null) {
             val call = buildCall(downloadUrl, received)
-            activeCalls[downloadKey] = call
+            synchronized(activeCalls) {
+                checkCurrent()
+                activeCalls[downloadKey] = call
+            }
             try {
                 val response = call.execute()
                 if (!response.isSuccessful) {
@@ -135,6 +154,7 @@ class SimpleDownloadManager @Inject constructor(
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read < 0) break
+                                checkCurrent()
                                 out.write(buffer, 0, read)
                                 received += read
                                 lastProgressAt.set(System.currentTimeMillis())
@@ -148,7 +168,7 @@ class SimpleDownloadManager @Inject constructor(
                                     progress = progress,
                                     isComplete = false
                                 )
-                                activeDownloads[downloadKey] = item
+                                synchronized(activeCalls) { checkCurrent(); activeDownloads[downloadKey] = item }
                                 emit(item)
                             }
                         }
@@ -163,6 +183,7 @@ class SimpleDownloadManager @Inject constructor(
                     throw IOException("Download truncated: $received of $totalBytes bytes")
                 }
 
+                checkCurrent()
                 runCatching {
                     ApkDownloadIdentity.sourceFile(outputFile).delete()
                     if (outputFile.exists()) outputFile.delete()
@@ -180,14 +201,13 @@ class SimpleDownloadManager @Inject constructor(
                     progress = 1f,
                     isComplete = true
                 )
-                activeDownloads[downloadKey] = completed
+                // Export before notifying the install queue, which can delete its cache immediately.
+                runCatching { exportDownloadedApk(outputFile, configuredPath, packageName) }
+                synchronized(activeCalls) { checkCurrent(); activeDownloads[downloadKey] = completed }
                 emit(completed)
                 completedDownload = completed
             } catch (e: IOException) {
-                val userCancelled = !activeCalls.containsKey(downloadKey)
-                if (userCancelled || call.isCanceled() && !activeCalls.containsKey(downloadKey)) {
-                    throw IOException("Download cancelled: $packageName", e)
-                }
+                checkCurrent()
                 // Keep the .part file and its metadata — the next attempt resumes from there.
                 ApkDownloadIdentity.saveResume(metaFile, downloadUrl, received)
                 if (attempt >= MAX_RETRIES) throw e
@@ -198,24 +218,25 @@ class SimpleDownloadManager @Inject constructor(
             }
         }
 
-        // Export a copy to user-configured folder (filesystem path or SAF tree URI).
-        runCatching {
-            exportDownloadedApk(outputFile, configuredPath, packageName)
-        }
-
+        checkCurrent()
         val completedIntent = Intent(DownloadService.ACTION_DOWNLOAD_COMPLETE).apply {
             putExtra(DownloadService.EXTRA_PACKAGE_NAME, packageName)
             putExtra(DownloadService.EXTRA_FILE_PATH, outputFile.absolutePath)
             putExtra("download_key", downloadKey)
         }
         context.sendBroadcast(completedIntent)
+        } finally {
+            synchronized(activeCalls) {
+                if (activeGenerations[downloadKey] === generation) activeGenerations.remove(downloadKey)
+            }
+        }
     }.flowOn(Dispatchers.IO)
 
     private fun buildCall(downloadUrl: String, resumeFrom: Long): Call {
         val request = if (resumeFrom > 0L) {
-            Request.Builder().url(downloadUrl).header("Range", "bytes=$resumeFrom-").build()
+            Request.Builder().url(downloadUrl).header("Cache-Control", "no-cache").header("Range", "bytes=$resumeFrom-").build()
         } else {
-            Request.Builder().url(downloadUrl).build()
+            Request.Builder().url(downloadUrl).header("Cache-Control", "no-cache").build()
         }
         return okHttpClient.newCall(request)
     }

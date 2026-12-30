@@ -23,7 +23,7 @@ sealed class AppEvent {
     data class ConfirmUninstallMicroG(val packageName: String) : AppEvent()
     /** Opens the reinstall options dialog — install over, or uninstall then auto-reinstall. */
     data class ShowReinstallConfirmation(val packageName: String, val entryKey: String? = null) : AppEvent()
-    data class ReinstallApp(val packageName: String) : AppEvent()
+    data class ReinstallApp(val packageName: String, val entryKey: String? = null) : AppEvent()
     /** Reinstall without uninstalling — the new build installs straight over the app, keeping its data. */
     data class ReinstallOver(val packageName: String, val entryKey: String? = null) : AppEvent()
     /** Fetch the latest SAI fork release and install it as the replacement installer. */

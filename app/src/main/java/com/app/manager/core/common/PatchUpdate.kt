@@ -39,7 +39,7 @@ object PatchUpdate {
             val stillOurs = installedLastUpdateTime == 0L ||
                 record.lastUpdateTime == installedLastUpdateTime
             if (stillOurs) {
-                return VersionComparator.compare(record.patchVersion, catalogPatch) < 0
+                record.patchVersion?.let { return VersionComparator.compare(it, catalogPatch) < 0 }
             }
         }
         if (installedLastUpdateTime <= 0L) return false

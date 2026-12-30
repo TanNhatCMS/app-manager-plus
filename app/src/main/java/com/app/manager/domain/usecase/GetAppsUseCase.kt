@@ -1,6 +1,7 @@
 package com.app.manager.domain.usecase
 
 import com.app.manager.core.common.PatchUpdate
+import com.app.manager.core.common.AppChannels
 import com.app.manager.core.common.Result
 import com.app.manager.core.common.VersionComparator
 import com.app.manager.core.common.InstalledBuildStore
@@ -43,6 +44,8 @@ class GetAppsUseCase @Inject constructor(
                                 // Primary sort: installed apps first
                                 when (app.status) {
                                     AppStatus.UP_TO_DATE,
+                                    AppStatus.OTHER_CHANNEL,
+                                    AppStatus.INSTALLED_NEWER,
                                     AppStatus.UPDATE_AVAILABLE -> 0
                                     else -> 1
                                 }
@@ -76,7 +79,7 @@ class GetAppsUseCase @Inject constructor(
         }.getOrDefault(true)
     ): RevancedApp {
         val installed = appManager.getInstalledVersionName(app.packageName) ?: return app.copy(
-            status = AppStatus.NOT_INSTALLED, currentVersion = null, installedPatchVersion = null, isPatchUpdate = false
+            status = AppStatus.NOT_INSTALLED, currentVersion = null, installedPatchVersion = null, installedChannel = null, isPatchUpdate = false
         )
         val installedTime = appManager.getInstalledLastUpdateTime(app.packageName) ?: 0L
         val record = installedBuildStore.findCurrentForPackage(app.packageName)?.second
@@ -85,9 +88,11 @@ class GetAppsUseCase @Inject constructor(
                 it.versionName == installed && installedTime > 0 && it.lastUpdateTime == installedTime
             }?.patchVersion
         } else null
-        val enriched = app.copy(currentVersion = installed, installedPatchVersion = installedPatch)
+        val installedChannel = AppChannels.installedChannel(app, installed, installedPatch, record, installedTime)
+        val enriched = app.copy(currentVersion = installed, installedPatchVersion = installedPatch, installedChannel = installedChannel)
         val cmp = VersionComparator.compare(installed, app.latestVersionName)
         val (status, isPatchUpdate) = when {
+            AppChannels.isOtherChannel(enriched, installedChannel) -> AppStatus.OTHER_CHANNEL to false
             cmp > 0 -> AppStatus.INSTALLED_NEWER to false
             cmp == 0 -> {
                 if (installedPatch != null && app.patchVersion != null &&

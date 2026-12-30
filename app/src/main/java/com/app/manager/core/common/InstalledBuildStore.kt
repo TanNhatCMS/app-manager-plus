@@ -22,7 +22,7 @@ data class InstalledBuildRecord(
     val packageName: String,
     val channel: String? = null,
     val versionName: String,
-    val patchVersion: String,
+    val patchVersion: String? = null,
     val lastUpdateTime: Long
 )
 

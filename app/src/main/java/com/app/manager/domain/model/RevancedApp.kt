@@ -44,7 +44,9 @@ data class RevancedApp(
     val installedPatchVersion: String? = null,
     /** Actual APK asset chosen for this device, null for non-variant catalog entries. */
     val downloadAbi: String? = null,
-    val downloadSizeBytes: Long? = null
+    val downloadSizeBytes: Long? = null,
+    /** Channel of the build actually installed on the device. */
+    val installedChannel: String? = null
 ) {
     val requiredMicrogPackage: String?
         get() = MicrogPackages.requiredPackage(requiresMicroG, microgPackageName, vendor, patchVersion)
@@ -66,6 +68,8 @@ enum class AppStatus {
     UP_TO_DATE,
     /** The device runs a build newer than this entry's latest (typically a sibling channel's build). */
     INSTALLED_NEWER,
+    /** Another release channel is installed; switching is an explicit action, not an update. */
+    OTHER_CHANNEL,
     UPDATE_AVAILABLE,
     DOWNLOADING,
     INSTALLING,

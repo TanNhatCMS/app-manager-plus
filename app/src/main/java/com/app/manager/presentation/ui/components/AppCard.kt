@@ -162,6 +162,14 @@ fun AppCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                    } else if (app.status == AppStatus.OTHER_CHANNEL) {
+                        Text(
+                            text = stringResource(R.string.other_channel_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -394,7 +402,7 @@ fun AppCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER -> {
+                    AppStatus.UP_TO_DATE, AppStatus.INSTALLED_NEWER, AppStatus.OTHER_CHANNEL -> {
                         CompactActionButton(
                             text = stringResource(R.string.open),
                             icon = Icons.Default.PlayArrow,
@@ -402,9 +410,9 @@ fun AppCard(
                             color = MaterialTheme.colorScheme.openColor,
                             modifier = Modifier.weight(1f)
                         )
-                        if (!isCompactMode) {
+                        if (!isCompactMode || app.status == AppStatus.OTHER_CHANNEL) {
                             CompactActionButton(
-                                text = stringResource(R.string.reinstall),
+                                text = stringResource(if (app.status == AppStatus.OTHER_CHANNEL) R.string.switch_channel else R.string.reinstall),
                                 icon = Icons.Default.Sync,
                                 onClick = onReinstallClick,
                                 color = MaterialTheme.colorScheme.updateColor,
@@ -495,6 +503,10 @@ private fun AppStatusIndicator(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = modifier
             )
+        }
+        AppStatus.OTHER_CHANNEL -> {
+            Text(text = "⇄", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium, modifier = modifier)
         }
         AppStatus.UPDATE_AVAILABLE -> {
             Text(
