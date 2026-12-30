@@ -105,6 +105,7 @@ fun AppCard(
                 // AppIcon instead of a per-row subcomposition (the slow path Coil warns about).
                 AppIcon(
                     url = app.iconUrl,
+                    packageName = app.packageName,
                     size = 48.dp,
                     cornerRadius = 10.dp
                 )
