@@ -126,8 +126,9 @@ class AppBloc @Inject constructor(
     private val completedDownloads = mutableSetOf<String>()
 
     // Sequential installation queue — only one install dialog is shown at a time.
-    private val installationQueue = mutableListOf<PendingInstallation>()
-    private var isInstallationInProgress = false
+    private val installationQueue = com.app.manager.core.common.SequentialInstallQueue<PendingInstallation>()
+    private val activeInstallation get() = installationQueue.active
+    private var activeInstallBaseline: Long? = null
     
     // Track if app was backgrounded to determine auto-install behavior
     private var wasAppBackgrounded = false
@@ -135,8 +136,8 @@ class AppBloc @Inject constructor(
     /** Packages whose silent install was already retried with the system dialog (issue #63). */
     private val silentInstallRetried = mutableSetOf<String>()
 
-    /** packageName → versionName of the last install success we already settled in the UI. */
-    private val handledInstallSuccess = mutableMapOf<String, String>()
+    /** packageName → versionName and lastUpdateTime of the last settled install. */
+    private val handledInstallSuccess = mutableMapOf<String, Pair<String, Long?>>()
     
     // Track pending uninstalls/reinstalls for system event handling
     private val pendingReinstalls = mutableMapOf<String, String>() // packageName -> apkPath
@@ -244,6 +245,7 @@ class AppBloc @Inject constructor(
                         Log.i(TAG, "🗑️ System event: Package uninstalled: ${event.packageName}")
                         pendingUninstallChecks.remove(event.packageName)
                         handledInstallSuccess.remove(event.packageName)
+                        installedBuildStore.removeForPackage(event.packageName)
                         invalidateMicrogCache()
                         
                         // Check if this was part of a reinstall flow
@@ -278,23 +280,24 @@ class AppBloc @Inject constructor(
                         Log.i(TAG, "✅ Installation successful: ${result.packageName}")
                         // The still-queued item is the one this result belongs to, and its key
                         // tells which channel's build was installed (stable/dev share a package).
-                        recordInstalledBuild(result.packageName, installationQueue.firstOrNull()?.entryKey)
-                        handleInstallationSuccess(result.packageName, appManager.getInstalledVersionName(result.packageName) ?: "Unknown")
-                        // Clean up queue after successful installation
-                        Log.i(TAG, "🔄 Installation success - cleaning up queue")
-                        processNextInstallation()
+                        val installedVersion = appManager.getInstalledVersionName(result.packageName)
+                        if (installedVersion != null) handleInstallationSuccess(result.packageName, installedVersion)
                     }
                     
                     is InstallationResult.Failed -> {
                         Log.w(TAG, "❌ Installation failed: ${result.packageName}, error: ${result.error} (status=${result.statusCode})")
+                        val attempt = activeInstallation?.takeIf { it.packageName == result.packageName }
+                            ?: return@onEach
+                        // A broadcast or the system PackageManager may already have settled it.
+                        if (reconcileActiveInstallation()) return@onEach
                         val reason = com.app.manager.domain.model.InstallFailureReason.from(result.statusCode, result.error)
 
                         // A silent attempt the ROM refused gets exactly one retry with the system
                         // confirmation dialog, inside this queue turn — the next queued install
                         // must not start alongside it, and the APK on disk is still good so
                         // nothing is re-downloaded (#63).
-                        val pendingPath = installationQueue.find { it.packageName == result.packageName }?.filePath
-                        if (result.silentInstallRefused && pendingPath != null &&
+                        val pendingPath = attempt.filePath
+                        if (result.silentInstallRefused &&
                             silentInstallRetried.add(result.packageName)
                         ) {
                             Log.i(TAG, "ROM refused silent install of ${result.packageName} — retrying with system confirmation")
@@ -310,13 +313,11 @@ class AppBloc @Inject constructor(
                             result.statusCode != PackageInstaller.STATUS_FAILURE_BLOCKED &&
                             (result.error.contains("dead", ignoreCase = true) ||
                                 result.error.contains("abandoned", ignoreCase = true))
-                        if (sessionDied && pendingPath != null &&
+                        if (sessionDied &&
                             installViaSystemIntent(result.packageName, pendingPath)
                         ) {
                             Log.i(TAG, "🧯 Session died for ${result.packageName} — fell back to the system installer")
                             showToast(stringProvider.getString(R.string.installation_pending_user_action))
-                            installationQueue.removeAll { it.packageName == result.packageName }
-                            processNextInstallation()
                             return@onEach
                         }
 
@@ -335,10 +336,12 @@ class AppBloc @Inject constructor(
 
                         // Clean up queue after failed installation
                         Log.i(TAG, "🔄 Installation failed - cleaning up queue")
-                        processNextInstallation()
+                        finishInstallation(attempt)
                     }
                     
                     is InstallationResult.PendingUserAction -> {
+                        val attempt = activeInstallation?.takeIf { it.packageName == result.packageName }
+                            ?: return@onEach
                         Log.i(TAG, "⏳ User action required for: ${result.packageName}")
                         showToast(stringProvider.getString(R.string.installation_pending_user_action))
                         
@@ -349,11 +352,11 @@ class AppBloc @Inject constructor(
                             // 🔥 ONLY process timeout if app is currently in foreground
                             if (!wasAppBackgrounded) {
                                 // Check if this specific installation is still pending
-                                val stillPending = installationQueue.any { it.packageName == result.packageName }
+                                val stillPending = activeInstallation === attempt && !reconcileActiveInstallation()
                                 if (stillPending) {
                                     Log.w(TAG, "⏰ Installation timeout for: ${result.packageName}, assuming user cancelled")
                                     handleInstallationAborted(result.packageName, "User cancelled or timeout")
-                                    processNextInstallation()
+                                    finishInstallation(attempt)
                                 }
                             } else {
                                 Log.i(TAG, "⏳ App is backgrounded, skipping timeout cleanup for: ${result.packageName}")
@@ -396,6 +399,7 @@ class AppBloc @Inject constructor(
             
             // Check pending uninstalls that might have completed in background
             checkPendingUninstallsOnForeground()
+            reconcileActiveInstallation()
         } else {
             Log.i(TAG, "🔄 Fresh app start, resetting all queues and pending downloads...")
             resetAllQueuesAndPendingDownloads()
@@ -883,7 +887,7 @@ class AppBloc @Inject constructor(
                                 AppConfig(ThemeMode.DARK, Language.VIETNAMESE)
                             }
                             _state.value = AppState.Success(
-                                storeAndFilter(result.data, config),
+                                storeAndFilter(result.data.map { useCases.getAppsUseCase.determineAppStatus(it) }, config),
                                 filterOption = restoreFilterOption(),
                                 sortOption = restoreSortOption(),
                                 config = config,
@@ -930,12 +934,22 @@ class AppBloc @Inject constructor(
                             val currentState = _state.value
                             if (currentState is AppState.Success) {
                                 val oldApps = currentState.apps
-                                val newApps = result.data
+                                val newApps = result.data.map { entry ->
+                                    val enriched = useCases.getAppsUseCase.determineAppStatus(entry)
+                                    val old = (_state.value as? AppState.Success)?.apps?.find { it.entryKey == entry.entryKey }
+                                    if (old?.status in listOf(AppStatus.INSTALLING, AppStatus.DOWNLOADING, AppStatus.UNINSTALLING, AppStatus.READY_TO_INSTALL)) {
+                                        enriched.copy(status = old!!.status, downloadProgress = old.downloadProgress)
+                                    } else enriched
+                                }
                                 
                                 // Find which apps have been updated
                                 val updatedApps = useCases.appRepository.getUpdatedApps(oldApps, newApps)
                                 
-                                if (updatedApps.isNotEmpty()) {
+                                if (updatedApps.isNotEmpty() || oldApps.any { old ->
+                                    newApps.find { it.entryKey == old.entryKey }?.let { it.status != old.status ||
+                                        it.currentVersion != old.currentVersion || it.installedPatchVersion != old.installedPatchVersion ||
+                                        it.isPatchUpdate != old.isPatchUpdate || it.patchVersion != old.patchVersion } == true
+                                }) {
                                     Log.i(TAG, "Found ${updatedApps.size} updated apps, updating UI smoothly")
                                     
                                     // Update the entire list with smooth transition
@@ -1081,15 +1095,15 @@ class AppBloc @Inject constructor(
 
     /**
      * Remember which patches the build this manager just installed carries, so the patch-update
-     * check knows exactly instead of going by install time (see PatchUpdate). Only from our own
-     * PackageInstaller result — a PACKAGE_ADDED broadcast can be anyone's install. The record is
+     * check has a fallback when embedded metadata is unavailable. Only record the active queue
+     * entry, never an unrelated external install. The record is
      * written only when the installed version is the owner entry's build, so a catalog that moved
      * to a new app version records nothing rather than a wrong pair.
      */
     private fun recordInstalledBuild(packageName: String, entryKey: String? = null) {
         val versionName = appManager.getInstalledVersionName(packageName) ?: return
         val lastUpdateTime = appManager.getInstalledLastUpdateTime(packageName) ?: 0L
-        val app = (_state.value as? AppState.Success)?.apps?.find {
+        val app = (((_state.value as? AppState.Success)?.apps.orEmpty()) + allFetchedApps).find {
             if (entryKey != null) it.entryKey == entryKey else it.packageName == packageName
         } ?: return
         val patchVersion = app.patchVersion ?: return
@@ -1266,7 +1280,7 @@ class AppBloc @Inject constructor(
 
         // Remove from installation queue — if a previous download queued an install with an old
         // APK path, that entry must be removed so the new download's path is used instead.
-        installationQueue.removeAll { it.packageName == packageName }
+        installationQueue.removeAll { it.packageName == packageName && it !== activeInstallation }
         Log.i(TAG, "🗑️ Removed stale queue entry for: $packageName")
         
         // Storage space check is handled in the service
@@ -1439,6 +1453,7 @@ class AppBloc @Inject constructor(
      */
     private fun installAppDirect(packageName: String, apkFilePath: String, requireUserAction: Boolean = false) {
         Log.i(TAG, "🚀 Installing app directly: $packageName from $apkFilePath (requireUserAction=$requireUserAction)")
+        val attempt = activeInstallation?.takeIf { it.packageName == packageName } ?: return
         viewModelScope.launch {
             try {
                 // A signed 8.x APK is not an update to 7.x (and vice versa). Verify the
@@ -1447,6 +1462,7 @@ class AppBloc @Inject constructor(
                     val actualPackage = withContext(Dispatchers.IO) {
                         runCatching { context.packageManager.getPackageArchiveInfo(apkFilePath, 0)?.packageName }.getOrNull()
                     }
+                    if (activeInstallation !== attempt) return@launch
                     if (actualPackage != packageName) {
                         installationQueue.removeAll { it.packageName == packageName }
                         installationRetries.remove(packageName)
@@ -1454,6 +1470,7 @@ class AppBloc @Inject constructor(
                         showError(stringProvider.getString(
                             R.string.microg_package_mismatch_message, packageName, actualPackage ?: "?"
                         ))
+                        finishInstallation(attempt)
                         return@launch
                     }
                 }
@@ -1467,6 +1484,7 @@ class AppBloc @Inject constructor(
                     val signatureOk = withContext(Dispatchers.IO) {
                         ApkSignatureVerifier.matches(apkFilePath, expectedSha, context.packageManager)
                     }
+                    if (activeInstallation !== attempt) return@launch
                     if (!signatureOk) {
                         Log.e(TAG, "Signature mismatch for $packageName — expected $expectedSha")
                         installationQueue.removeAll { it.packageName == packageName }
@@ -1481,6 +1499,7 @@ class AppBloc @Inject constructor(
                                 expectedSha
                             )
                         )
+                        finishInstallation(attempt)
                         return@launch
                     }
                     Log.i(TAG, "Signature verified for $packageName against published fingerprint")
@@ -1515,7 +1534,9 @@ class AppBloc @Inject constructor(
                     return@launch
                 }
 
+                if (activeInstallation !== attempt) return@launch
                 val result = useCases.installAppUseCase(packageName, apkFilePath, requireUserAction)
+                if (activeInstallation !== attempt) return@launch
                 when (result) {
                     is Result.Success -> {
                         if (result.data) {
@@ -1525,11 +1546,13 @@ class AppBloc @Inject constructor(
                         } else {
                             Log.w(TAG, "⚠️ Installation failed to start: $packageName")
                             handleInstallationFailedWithRetry(packageName, stringProvider.getString(R.string.installation_failed_start))
+                            finishInstallation(attempt)
                         }
                     }
                     is Result.Error -> {
                         Log.e(TAG, "❌ Installation error: $packageName", result.exception)
                         handleInstallationFailedWithRetry(packageName, result.message)
+                        finishInstallation(attempt)
                     }
                     is Result.Loading -> {
                         // Should not happen in this case
@@ -1537,7 +1560,9 @@ class AppBloc @Inject constructor(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "💥 Installation exception: $packageName", e)
+                if (activeInstallation !== attempt) return@launch
                 handleInstallationFailedWithRetry(packageName, e.message ?: "Installation failed")
+                finishInstallation(attempt)
             }
         }
     }
@@ -1898,71 +1923,65 @@ statusForEntry(app, installedVersion)
      * Handle successful installation
      */
     private fun handleInstallationSuccess(packageName: String, installedVersion: String) {
-        // Success arrives from both the PackageInstaller result and the system PACKAGE_ADDED
-        // broadcast — settle the first delivery only.
-        if (handledInstallSuccess[packageName] == installedVersion) {
-            Log.d(TAG, "Install success already handled for $packageName v$installedVersion")
-            return
-        }
-        handledInstallSuccess[packageName] = installedVersion
+        val attempt = activeInstallation?.takeIf { it.packageName == packageName }
+        val installedTime = appManager.getInstalledLastUpdateTime(packageName)
+        val signature = installedVersion to installedTime
+        // A repeated broadcast must not complete a newer, same-package attempt.
+        if (attempt != null && (installedTime == null || installedTime == activeInstallBaseline)) return
+        if (handledInstallSuccess[packageName] == signature && attempt == null) return
+        handledInstallSuccess[packageName] = signature
+        if (attempt != null) recordInstalledBuild(packageName, attempt.entryKey)
         invalidateMicrogCache()
-        if (packageName in SAI_PACKAGES) {
-            // The SAI plugin just changed on the device — refresh its Settings section.
-            refreshSaiStatus()
-        }
-        if (packageName in MicrogPackages.ALL) {
-            // HyperOS 3 and other aggressive OEM skins put new installs under battery
-            // saver, which kills microG in the background and breaks ReVanced apps.
-            promptMicrogBatteryExemption(packageName)
-        }
+        if (packageName in SAI_PACKAGES) refreshSaiStatus()
+        if (packageName in MicrogPackages.ALL) promptMicrogBatteryExemption(packageName)
+
         val currentState = _state.value
         if (currentState is AppState.Success) {
-            val app = currentState.apps.find { it.packageName == packageName }
-            app?.let {
-                val updatedApps = currentState.apps.map { appItem ->
-                    if (appItem.packageName == packageName) {
-                        appItem.copy(
-                            // Per-entry status: the device version compared against each
-                            // entry's own latest (stable/dev share the packageName).
-                            status = statusForEntry(appItem, installedVersion),
-                            currentVersion = installedVersion,
-                            downloadProgress = 0f
-                        )
-                    } else {
-                        appItem
-                    }
-                }
-                
-                _state.value = currentState.copy(apps = updatedApps)
-                // Clean up APK file after successful installation
-                val pendingInstall = installationQueue.find { it.packageName == packageName }
-                if (pendingInstall != null) {
-                    runCatching { File(pendingInstall.filePath).delete() }
-                    Log.i(TAG, "🗑️ Deleted APK after install: ${pendingInstall.filePath}")
-                }
-                // Download URL tracking already cleaned up in handleDownloadCompleted
-                
-                showToast(stringProvider.getString(R.string.installation_completed))
-                
-                // Clear pending install state and retries
-                preferencesManager.removeKey("pending_install_${packageName}")
-                installationRetries.remove(packageName)
-                completedDownloads.remove(packageName)
-                
-                // Remove from installation queue
-                installationQueue.removeAll { it.packageName == packageName }
-                Log.i(TAG, "🗑️ Removed successful installation from queue: $packageName")
-                
-                // Remove download state from database after successful installation
-                viewModelScope.launch {
-                    try {
-                        downloadStateRepository.removeDownloadState(packageName)
-                        Log.d(TAG, "Removed download state after successful installation: $packageName")
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to remove download state", e)
-                    }
-                }
+            _state.value = currentState.copy(apps = currentState.apps.map { app ->
+                if (app.packageName == packageName) app.copy(
+                    status = statusForEntry(app.copy(installedPatchVersion = null, isPatchUpdate = false), installedVersion),
+                    currentVersion = installedVersion,
+                    installedPatchVersion = null,
+                    isPatchUpdate = false,
+                    downloadProgress = 0f
+                ) else app
+            })
+        }
+
+        // Settlement must not depend on the package appearing in the visible catalog.
+        if (attempt != null) {
+            runCatching { File(attempt.filePath).delete() }
+            preferencesManager.removeKey("pending_install_${packageName}")
+            installationRetries.remove(packageName)
+            completedDownloads.remove(packageName)
+            attempt.entryKey?.let { completedDownloads.remove(it) }
+            viewModelScope.launch {
+                runCatching { downloadStateRepository.removeDownloadState(packageName) }
             }
+            showToast(stringProvider.getString(R.string.installation_completed))
+            finishInstallation(attempt)
+        }
+
+        // Refresh exact patch metadata off the main thread; guard against stale results.
+        viewModelScope.launch {
+            val apps = (allFetchedApps + (_state.value as? AppState.Success)?.apps.orEmpty())
+                .distinctBy { it.entryKey }.filter { it.packageName == packageName }
+            val updated = apps.associate { app ->
+                app.entryKey to useCases.getAppsUseCase.determineAppStatus(app.copy(currentVersion = installedVersion))
+            }
+            if (appManager.getInstalledLastUpdateTime(packageName) != installedTime ||
+                activeInstallation?.packageName == packageName) return@launch
+            val latest = _state.value as? AppState.Success ?: return@launch
+            fun merge(app: RevancedApp): RevancedApp =
+                if (app.status !in listOf(AppStatus.INSTALLING, AppStatus.DOWNLOADING, AppStatus.UNINSTALLING)) {
+                    updated[app.entryKey]?.takeIf { it.latestVersionName == app.latestVersionName && it.patchVersion == app.patchVersion }
+                        ?.let { app.copy(
+                            status = it.status, installedPatchVersion = it.installedPatchVersion,
+                            currentVersion = it.currentVersion, isPatchUpdate = it.isPatchUpdate
+                        ) } ?: app
+                } else app
+            allFetchedApps = allFetchedApps.map(::merge)
+            _state.value = latest.copy(apps = latest.apps.map(::merge))
         }
     }
 
@@ -2402,25 +2421,8 @@ statusForEntry(app, installedVersion)
                                                  // Step 3: Install
                                                  val filePath = download.filePath
                                                  if (filePath != null) {
-                                                     updateAppStatus(packageName, AppStatus.INSTALLING)
-                                                     val installResult = useCases.installAppUseCase(packageName, filePath)
-                                                     when (installResult) {
-                                                         is Result.Success -> {
-                                                             if (installResult.data) {
-                                                                 showToast(stringProvider.getString(R.string.reinstall_completed))
-                                                             } else {
-                                                                 showError(stringProvider.getString(R.string.reinstall_failed))
-                                                                 updateSingleAppStatus(packageName)
-                                                             }
-                                                         }
-                                                         is Result.Error -> {
-                                                             showError(stringProvider.getString(R.string.reinstall_failed, installResult.message))
-                                                             updateSingleAppStatus(packageName)
-                                                         }
-                                                         is Result.Loading -> {
-                                                             // Should not happen
-                                                         }
-                                                     }
+                                                     installApp(packageName, filePath)
+                                                     return@onEach
                                                  } else {
                                                      showError(stringProvider.getString(R.string.reinstall_failed, "File path is null"))
                                                      updateSingleAppStatus(packageName)
@@ -2568,7 +2570,10 @@ statusForEntry(app, installedVersion)
             val updatedApps = currentState.apps.map { app ->
                 val matches = matchesEntry(app, packageName, entryKey)
                 if (matches) {
-                    if (effectiveUrl == null || app.downloadUrl == effectiveUrl) app.copy(status = status) else app
+                    if (effectiveUrl == null || app.downloadUrl == effectiveUrl) app.copy(status = status,
+                        currentVersion = if (status == AppStatus.NOT_INSTALLED) null else app.currentVersion,
+                        installedPatchVersion = if (status == AppStatus.NOT_INSTALLED) null else app.installedPatchVersion,
+                        isPatchUpdate = status != AppStatus.NOT_INSTALLED && app.isPatchUpdate) else app
                 } else {
                     app
                 }
@@ -2798,7 +2803,12 @@ statusForEntry(app, installedVersion)
         if (installedVersion == null) return AppStatus.NOT_INSTALLED
         return when (VersionComparator.compare(installedVersion, app.latestVersionName)) {
             1 -> AppStatus.INSTALLED_NEWER
-            0 -> AppStatus.UP_TO_DATE
+            0 -> when {
+                app.installedPatchVersion != null && app.patchVersion != null &&
+                    VersionComparator.compare(app.installedPatchVersion, app.patchVersion) > 0 -> AppStatus.INSTALLED_NEWER
+                app.isPatchUpdate -> AppStatus.UPDATE_AVAILABLE
+                else -> AppStatus.UP_TO_DATE
+            }
             else -> AppStatus.UPDATE_AVAILABLE
         }
     }
@@ -3045,7 +3055,7 @@ statusForEntry(app, installedVersion)
     /**
      * Add a package to the installation queue.
      * If no install is currently in progress, starts it immediately; otherwise the item
-     * waits until [processNextInstallation] is called after the current install finishes.
+     * waits until [finishInstallation] is called after the current install finishes.
      */
     private fun queueInstallation(
         packageName: String,
@@ -3065,53 +3075,51 @@ statusForEntry(app, installedVersion)
         silentInstallRetried.remove(packageName)
 
         installationQueue.add(PendingInstallation(packageName, filePath, appName, entryKey))
-        Log.i(TAG, "📋 Queue size: ${installationQueue.size}, inProgress: $isInstallationInProgress")
+        Log.i(TAG, "📋 Queue size: ${installationQueue.size}, active: ${activeInstallation?.packageName}")
 
-        if (!isInstallationInProgress) {
+        if (activeInstallation == null) {
             triggerNextInstallation()
         }
-        // else: will be picked up when the current install finishes via processNextInstallation()
+        // Otherwise it starts when the current attempt settles.
     }
 
     /**
      * Start the next pending installation from the front of the queue.
-     * Must only be called when [isInstallationInProgress] is false.
+     * Never start a second install while the current attempt is active.
      */
     private fun triggerNextInstallation() {
-        val next = installationQueue.firstOrNull()
-        if (next == null) {
-            Log.i(TAG, "📋 Installation queue empty, nothing to start")
-            isInstallationInProgress = false
-            return
-        }
-
-        isInstallationInProgress = true
+        if (activeInstallation != null) return
+        val next = installationQueue.startNext() ?: return
+        activeInstallBaseline = appManager.getInstalledLastUpdateTime(next.packageName)
         Log.i(TAG, "🚀 Starting next installation: ${next.appName} (${next.packageName})")
         updateAppStatus(next.packageName, AppStatus.INSTALLING, entryKey = next.entryKey)
         installAppDirect(next.packageName, next.filePath)
+        viewModelScope.launch {
+            while (activeInstallation === next) {
+                delay(1500)
+                if (activeInstallation === next) reconcileActiveInstallation()
+            }
+        }
     }
 
     /**
      * Called after every install result (success / failure / cancel).
      * Removes the finished entry and starts the next one.
      */
-    private fun processNextInstallation() {
-        Log.i(TAG, "📋 processNextInstallation — queue size before cleanup: ${installationQueue.size}")
-
-        // Remove entries that are no longer pending (installed, not-installed, update-available)
-        installationQueue.removeAll { installation ->
-            val state = _state.value as? AppState.Success
-            val status = state?.apps?.find { it.packageName == installation.packageName }?.status
-            val done = status == AppStatus.UP_TO_DATE ||
-                       status == AppStatus.NOT_INSTALLED ||
-                       status == AppStatus.UPDATE_AVAILABLE
-            if (done) Log.i(TAG, "🗑️ Removing finished entry: ${installation.appName}")
-            done
-        }
-
-        isInstallationInProgress = false
-        Log.i(TAG, "📋 Queue size after cleanup: ${installationQueue.size}")
+    private fun finishInstallation(attempt: PendingInstallation) {
+        if (!installationQueue.finish(attempt)) return
+        activeInstallBaseline = null
         triggerNextInstallation()
+    }
+
+    /** Recover when the system installer succeeds without delivering a package broadcast. */
+    private fun reconcileActiveInstallation(): Boolean {
+        val attempt = activeInstallation ?: return false
+        val updated = appManager.getInstalledLastUpdateTime(attempt.packageName) ?: return false
+        if (updated == activeInstallBaseline) return false
+        val version = appManager.getInstalledVersionName(attempt.packageName) ?: return false
+        handleInstallationSuccess(attempt.packageName, version)
+        return activeInstallation !== attempt
     }
 
     /**
@@ -3120,7 +3128,7 @@ statusForEntry(app, installedVersion)
     private fun clearInstallationQueue() {
         Log.i(TAG, "🗑️ Clearing installation queue (${installationQueue.size} items)")
         installationQueue.clear()
-        isInstallationInProgress = false
+        activeInstallBaseline = null
     }
     
     // ============= CONCURRENT DOWNLOADS HANDLING - AUTO INSTALL =============

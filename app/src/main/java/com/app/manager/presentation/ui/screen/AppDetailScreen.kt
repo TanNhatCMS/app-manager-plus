@@ -199,7 +199,13 @@ fun AppDetailScreen(
                 DetailInfoRow(label = stringResource(R.string.detail_vendor), value = it)
             }
             app.patchVersion?.takeIf { it.isNotBlank() }?.let {
-                DetailInfoRow(label = stringResource(R.string.detail_patches), value = it)
+                if (app.currentVersion != null) {
+                    DetailInfoRow(
+                        label = stringResource(R.string.installed_patch_label),
+                        value = app.installedPatchVersion ?: stringResource(R.string.patch_version_unknown)
+                    )
+                }
+                DetailInfoRow(label = stringResource(R.string.latest_patch_label), value = it)
             }
 
             Spacer(modifier = Modifier.height(12.dp))

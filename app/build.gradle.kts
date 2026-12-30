@@ -380,6 +380,7 @@ tasks.register("generateKeystore") {
 }
 
 dependencies {
+    implementation("com.android.tools.smali:smali-dexlib2:3.0.9")
     // Core Android dependencies
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

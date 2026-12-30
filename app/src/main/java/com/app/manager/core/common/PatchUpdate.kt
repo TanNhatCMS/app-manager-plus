@@ -9,7 +9,7 @@ import com.app.manager.domain.model.RevancedApp
  * versionName, newer patches. Comparing versionName alone never offered those builds, so a
  * YouTube installed on patches 1.39 stayed there until YouTube itself moved.
  *
- * The installed APK does not carry its patch version, so it comes from one of two places:
+ * Prefer the exact version embedded in the installed APK. Otherwise use one of two fallbacks:
  * - **A record** this manager wrote at install time ([InstalledBuildRecord]). Exact.
  * - **The install time**, when there is no valid record. An APK installed before the current
  *   build was published cannot be that build, and for the same app version the only thing that
@@ -34,6 +34,7 @@ object PatchUpdate {
         installedLastUpdateTime: Long
     ): Boolean {
         val catalogPatch = app.patchVersion ?: return false
+        app.installedPatchVersion?.let { return VersionComparator.compare(it, catalogPatch) < 0 }
         if (record != null && record.versionName == app.latestVersionName) {
             val stillOurs = installedLastUpdateTime == 0L ||
                 record.lastUpdateTime == installedLastUpdateTime

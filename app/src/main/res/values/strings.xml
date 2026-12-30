@@ -259,4 +259,8 @@
     <string name="sai_plugin_check_failed">Could not check for SAI updates</string>
     <string name="microg_battery_title">Disable battery saver for microG</string>
     <string name="microg_battery_message">HyperOS 3 suspends microG in the background, which breaks YouTube ReVanced. Pick "No restrictions" on the microG battery screen that is about to open.</string>
+    <string name="installed_patch_badge">Installed patches: %1$s</string>
+    <string name="patch_version_unknown">Unknown</string>
+    <string name="installed_patch_label">Installed patches</string>
+    <string name="latest_patch_label">Latest patches</string>
 </resources>
