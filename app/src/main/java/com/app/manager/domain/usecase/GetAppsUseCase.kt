@@ -69,25 +69,44 @@ class GetAppsUseCase @Inject constructor(
      * A same-versionName entry can still be an update when its provider rebuilt the app with
      * newer patches only ([PatchUpdate]); the settings switch turns that detection off.
      */
-    private fun determineAppStatus(app: RevancedApp, patchUpdatesEnabled: Boolean): RevancedApp {
-        val installed = app.currentVersion ?: return app.copy(status = AppStatus.NOT_INSTALLED)
+    suspend fun determineAppStatus(
+        app: RevancedApp,
+        patchUpdatesEnabled: Boolean = runCatching {
+            preferencesManager.getAppConfig().patchUpdatesEnabled
+        }.getOrDefault(true)
+    ): RevancedApp {
+        val installed = appManager.getInstalledVersionName(app.packageName) ?: return app.copy(
+            status = AppStatus.NOT_INSTALLED, currentVersion = null, installedPatchVersion = null, isPatchUpdate = false
+        )
+        val installedTime = appManager.getInstalledLastUpdateTime(app.packageName) ?: 0L
+        val record = installedBuildStore.findCurrentForPackage(app.packageName)?.second
+        val installedPatch = if (app.patchVersion != null) {
+            appManager.getInstalledPatchVersion(app.packageName) ?: record?.takeIf {
+                it.versionName == installed && installedTime > 0 && it.lastUpdateTime == installedTime
+            }?.patchVersion
+        } else null
+        val enriched = app.copy(currentVersion = installed, installedPatchVersion = installedPatch)
         val cmp = VersionComparator.compare(installed, app.latestVersionName)
         val (status, isPatchUpdate) = when {
-            cmp > 0 -> AppStatus.UP_TO_DATE to false
+            cmp > 0 -> AppStatus.INSTALLED_NEWER to false
             cmp == 0 -> {
-                if (!patchUpdatesEnabled) {
+                if (installedPatch != null && app.patchVersion != null &&
+                    VersionComparator.compare(installedPatch, app.patchVersion) > 0
+                ) {
+                    AppStatus.INSTALLED_NEWER to false
+                } else if (!patchUpdatesEnabled) {
                     AppStatus.UP_TO_DATE to false
                 } else {
                     val patchNewer = PatchUpdate.hasNewerPatch(
-                        app = app,
-                        record = installedBuildStore.get(app.packageName),
-                        installedLastUpdateTime = appManager.getInstalledLastUpdateTime(app.packageName) ?: 0L
+                        app = enriched,
+                        record = record,
+                        installedLastUpdateTime = installedTime
                     )
                     (if (patchNewer) AppStatus.UPDATE_AVAILABLE else AppStatus.UP_TO_DATE) to patchNewer
                 }
             }
             else -> AppStatus.UPDATE_AVAILABLE to false
         }
-        return app.copy(status = status, isPatchUpdate = isPatchUpdate)
+        return enriched.copy(status = status, isPatchUpdate = isPatchUpdate)
     }
 }

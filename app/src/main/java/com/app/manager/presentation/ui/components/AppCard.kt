@@ -314,6 +314,16 @@ fun AppCard(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
+            if (app.currentVersion != null && app.patchVersion != null) {
+                Text(
+                    text = stringResource(R.string.installed_patch_badge,
+                        app.installedPatchVersion ?: stringResource(R.string.patch_version_unknown)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
             // Patch-only update: same app version, newer patches — say so, an ordinary
             // "Update" without a version change looks like a bug.
             if (app.isPatchUpdate && app.patchVersion != null) {

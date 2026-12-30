@@ -90,4 +90,10 @@ class PatchUpdateTest {
     fun `catalog entry without a patch version never reports a patch update`() {
         assertFalse(PatchUpdate.hasNewerPatch(app(patchVersion = null), null, 800L))
     }
+    @Test
+    fun `actual installed patch overrides dates and recorded version`() {
+        val entry = app().copy(installedPatchVersion = "999.0.0")
+        assertFalse(PatchUpdate.hasNewerPatch(entry, null, installedLastUpdateTime = 1L))
+        assertTrue(PatchUpdate.hasNewerPatch(entry.copy(installedPatchVersion = "0.0.1"), null, Long.MAX_VALUE))
+    }
 }

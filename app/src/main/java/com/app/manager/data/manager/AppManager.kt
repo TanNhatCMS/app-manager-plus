@@ -13,6 +13,26 @@ import javax.inject.Singleton
 class AppManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    private data class PatchCache(val updatedAt: Long, val paths: List<String>, val version: String?)
+    private val patchVersions = java.util.concurrent.ConcurrentHashMap<String, PatchCache>()
+
+    suspend fun getInstalledPatchVersion(packageName: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val info = runCatching {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }.getOrNull() ?: return@withContext null
+            val app = info.applicationInfo ?: return@withContext null
+            val paths = listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()
+            val cached = patchVersions[packageName]
+            if (cached != null && cached.updatedAt == info.lastUpdateTime && cached.paths == paths) {
+                return@withContext cached.version
+            }
+            val version = com.app.manager.core.common.InstalledPatchReader.read(paths)
+            patchVersions[packageName] = PatchCache(info.lastUpdateTime, paths, version)
+            version
+        }
+
     fun isAppInstalled(packageName: String): Boolean {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

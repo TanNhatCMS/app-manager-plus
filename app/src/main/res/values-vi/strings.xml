@@ -259,4 +259,8 @@
     <string name="sai_plugin_check_failed">Không kiểm tra được cập nhật SAI</string>
     <string name="microg_battery_title">Tắt tiết kiệm pin cho microG</string>
     <string name="microg_battery_message">HyperOS 3 tạm dừng microG khi chạy nền, làm YouTube ReVanced không hoạt động. Chọn "Không hạn chế" trong màn hình pin của microG sắp mở.</string>
+    <string name="installed_patch_badge">Patches đã cài: %1$s</string>
+    <string name="patch_version_unknown">Không rõ</string>
+    <string name="installed_patch_label">Patches đã cài</string>
+    <string name="latest_patch_label">Patches mới nhất</string>
 </resources>

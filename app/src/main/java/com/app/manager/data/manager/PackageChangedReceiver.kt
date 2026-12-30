@@ -23,9 +23,16 @@ class PackageChangedReceiver @Inject constructor(
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val packageName = intent?.data?.schemeSpecificPart ?: return
             when (intent.action) {
-                Intent.ACTION_PACKAGE_ADDED -> _packageEvents.tryEmit(PackageEvent.Installed(packageName))
+                Intent.ACTION_PACKAGE_ADDED -> {
+                    val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    _packageEvents.tryEmit(if (replacing) PackageEvent.Updated(packageName) else PackageEvent.Installed(packageName))
+                }
                 Intent.ACTION_PACKAGE_REPLACED -> _packageEvents.tryEmit(PackageEvent.Updated(packageName))
-                Intent.ACTION_PACKAGE_REMOVED -> _packageEvents.tryEmit(PackageEvent.Uninstalled(packageName))
+                Intent.ACTION_PACKAGE_REMOVED -> {
+                    if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                        _packageEvents.tryEmit(PackageEvent.Uninstalled(packageName))
+                    }
+                }
             }
         }
     }
