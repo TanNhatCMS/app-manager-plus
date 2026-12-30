@@ -263,4 +263,9 @@
     <string name="patch_version_unknown">Không rõ</string>
     <string name="installed_patch_label">Patches đã cài</string>
     <string name="latest_patch_label">Patches mới nhất</string>
+    <string name="apk_universal">Phổ quát</string>
+    <string name="apk_with_icon">Có biểu tượng</string>
+    <string name="apk_no_icon">Không biểu tượng</string>
+    <string name="apk_auto_selected">Tự chọn: %1$s</string>
+    <string name="apk_auto_selected_label">APK đã chọn</string>
 </resources>

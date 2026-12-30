@@ -1,6 +1,8 @@
 package com.app.manager.data.repository
 
 import android.util.Log
+import android.os.Build
+import com.app.manager.data.manager.ReleaseAssetPicker
 import com.app.manager.config.Config
 import com.app.manager.core.common.Result
 import com.app.manager.core.di.NetworkModule.ApiClient
@@ -59,7 +61,7 @@ class AppRepositoryImpl @Inject constructor(
             }
             .onFailure { error ->
                 if (cachedApps.isNotEmpty()) {
-                    emit(Result.Success(cachedApps))
+                    emit(Result.Success(resolveDynamicEntries(injectMorpheMicrog(cachedApps))))
                 } else {
                     emit(Result.Error(error))
                 }
@@ -83,7 +85,7 @@ class AppRepositoryImpl @Inject constructor(
             }
             .onFailure { error ->
                 if (cachedApps.isNotEmpty()) {
-                    emit(Result.Success(cachedApps))
+                    emit(Result.Success(resolveDynamicEntries(injectMorpheMicrog(cachedApps))))
                 } else {
                     emit(Result.Error(error))
                 }
@@ -176,7 +178,12 @@ class AppRepositoryImpl @Inject constructor(
         val noicon = runCatching {
             preferencesManager.getAppConfig().microgIconHidden
         }.getOrDefault(false)
-        fun fallbackUrl(url: String) = if (noicon) url.removeSuffix(".apk") + "-noicon.apk" else url
+        fun fallback(app: RevancedApp, url: String): RevancedApp {
+            val asset = ReleaseAssetPicker.knownFallback(app.latestVersionName, url, Build.SUPPORTED_ABIS.toList(), noicon)
+                ?: return app.copy(downloadUrl = if (noicon) url.removeSuffix(".apk") + "-noicon.apk" else url,
+                    downloadAbi = "universal", downloadSizeBytes = null)
+            return app.copy(downloadUrl = asset.url, downloadAbi = asset.abi, downloadSizeBytes = asset.sizeBytes)
+        }
         val stable = RevancedApp(
             packageName = Config.MORPHE_MICROG_PACKAGE,
             title = "Morphe MicroG 8+",
@@ -185,7 +192,7 @@ class AppRepositoryImpl @Inject constructor(
             currentVersion = appManager.getInstalledVersionName(Config.MORPHE_MICROG_PACKAGE),
             description = "MicroG Services (MorpheApp build) — follows the newest Latest release of MorpheApp/morphe-microg; the APK variant is matched to this device.",
             iconUrl = Config.MORPHE_ICON_URL,
-            downloadUrl = fallbackUrl(Config.MORPHE_MICROG_FALLBACK_STABLE_URL),
+            downloadUrl = Config.MORPHE_MICROG_FALLBACK_STABLE_URL,
             requiresMicroG = false,
             index = 3,
             status = AppStatus.UNKNOWN,
@@ -200,7 +207,7 @@ class AppRepositoryImpl @Inject constructor(
             title = "Morphe MicroG 8+ Thử nghiệm",
             latestVersionName = Config.MORPHE_MICROG_FALLBACK_BETA_VERSION,
             description = "MicroG Services (MorpheApp build) — follows the newest Pre-release of MorpheApp/morphe-microg; the APK variant is matched to this device.",
-            downloadUrl = fallbackUrl(Config.MORPHE_MICROG_FALLBACK_BETA_URL),
+            downloadUrl = Config.MORPHE_MICROG_FALLBACK_BETA_URL,
             index = 4,
             channel = "beta",
             githubPrerelease = true
@@ -211,11 +218,14 @@ class AppRepositoryImpl @Inject constructor(
             latestVersionName = Config.LEGACY_MICROG_FALLBACK_VERSION,
             currentVersion = appManager.getInstalledVersionName(Config.LEGACY_MICROG_PACKAGE),
             description = "Legacy MicroG for older or third-party patches. Installs separately from Morphe MicroG 8+.",
-            downloadUrl = fallbackUrl(Config.LEGACY_MICROG_FALLBACK_URL),
+            downloadUrl = Config.LEGACY_MICROG_FALLBACK_URL,
             index = 5,
             channel = "stable"
         )
-        return withoutCatalogMicrog + stable + beta + legacy
+        return withoutCatalogMicrog +
+            fallback(stable, Config.MORPHE_MICROG_FALLBACK_STABLE_URL) +
+            fallback(beta, Config.MORPHE_MICROG_FALLBACK_BETA_URL) +
+            fallback(legacy, Config.LEGACY_MICROG_FALLBACK_URL)
     }
 
     /**
@@ -240,6 +250,8 @@ class AppRepositoryImpl @Inject constructor(
             app.copy(
                 latestVersionName = resolved.versionName,
                 downloadUrl = resolved.downloadUrl,
+                downloadAbi = resolved.asset.abi,
+                downloadSizeBytes = resolved.asset.sizeBytes,
                 updatedAt = if (resolved.updatedAtMs > 0) resolved.updatedAtMs else app.updatedAt
             )
         }

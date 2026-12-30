@@ -41,7 +41,10 @@ data class RevancedApp(
     /** Exact MicroG package required by this build, when declared by the catalog. */
     val microgPackageName: String? = null,
     /** Patch bundle version read from the installed APK (not the catalog). */
-    val installedPatchVersion: String? = null
+    val installedPatchVersion: String? = null,
+    /** Actual APK asset chosen for this device, null for non-variant catalog entries. */
+    val downloadAbi: String? = null,
+    val downloadSizeBytes: Long? = null
 ) {
     val requiredMicrogPackage: String?
         get() = MicrogPackages.requiredPackage(requiresMicroG, microgPackageName, vendor, patchVersion)
