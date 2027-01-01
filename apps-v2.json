@@ -29,7 +29,7 @@
           "iconUrl": "https://avatars.githubusercontent.com/u/246280111?s=48&v=4",
           "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/stable/YouTube_Morphe-v21.23.492-patches-2.8.0.apk",
           "patchVersion": "2.8.0",
-          "updatedAt": "2026-12-31T14:50:06Z",
+          "updatedAt": "2027-01-01T15:17:11Z",
           "requiresMicroG": true,
           "microgPackageName": "app.morphe.android.gms",
           "index": 1
@@ -45,7 +45,7 @@
           "iconUrl": "https://avatars.githubusercontent.com/u/246280111?s=48&v=4",
           "downloadUrl": "https://github.com/TanNhatCMS/app-manager-plus/releases/download/dev/YouTube_Morphe_Dev-v21.23.492-patches-2.9.0-dev.8.apk",
           "patchVersion": "2.9.0-dev.8",
-          "updatedAt": "2026-12-31T14:50:06Z",
+          "updatedAt": "2027-01-01T15:17:11Z",
           "requiresMicroG": true,
           "microgPackageName": "app.morphe.android.gms",
           "index": 2
